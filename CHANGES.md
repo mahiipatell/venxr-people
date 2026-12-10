@@ -32,7 +32,7 @@ There are now 72 API tests and 13 shared tests, all passing. A browser walk-thro
 3. In Render → venxr-people-api → Environment, set `MAIL_FROM_EMAIL=no-reply@venxr.tech` and save (it redeploys).
 4. Ask whoever runs Venxr's Microsoft 365 to release any quarantined "Venxr People login code" emails in Microsoft Defender, and to allow the sender.
 
-Until then, HR can show anyone a login code from their employee page ("Show a login code").
+Until then, HR can show an employee a login code from their page in HR admin ("Show login code").
 
 # Soft style pass (10 Dec 2026, night)
 
