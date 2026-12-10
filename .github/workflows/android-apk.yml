@@ -29,8 +29,9 @@ jobs:
       - name: Build the web app
         run: npm run build --workspace=app
         env:
-          VITE_API_URL: ${{ vars.VITE_API_URL }}
-          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+          # Public values (the API address and Sentry's client key are visible in any web app).
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://venxr-people-api.onrender.com' }}
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN || 'https://e48a23dedf886f03a027ef502478c001@o4512575998656512.ingest.us.sentry.io/4512576505315328' }}
       - name: Copy it into the Android project
         working-directory: app
         run: npx cap sync android
@@ -49,6 +50,6 @@ jobs:
         with:
           tag_name: latest-apk
           name: Venxr People (Android)
-          body: Install on Android: download venxr-people.apk on the phone, open it, and allow installing from this source.
+          body: "Install on Android: download venxr-people.apk on the phone, open it, and allow installing from this source."
           prerelease: true
           files: venxr-people.apk
