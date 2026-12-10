@@ -1,0 +1,134 @@
+// Request schemas shared by the app (form checks) and the API (the real check).
+import { z } from "zod";
+import { DAY_KINDS, EMPLOYMENT_TYPES, GENDERS, ROLES } from "./constants";
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use the date format YYYY-MM-DD");
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use the time format HH:mm");
+const email = z.string().trim().toLowerCase().email("Enter a valid email");
+const phone = z.string().trim().regex(/^\+?[0-9 ()-]{7,20}$/, "Enter a valid phone number");
+
+export const otpRequestSchema = z.object({ email });
+export const otpVerifySchema = z.object({ email, code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") });
+export const refreshSchema = z.object({ refreshToken: z.string().min(20) });
+
+export const checkInSchema = z.object({
+  mode: z.enum(["office", "wfh", "on_duty"]),
+  locationId: z.string().uuid().optional(),
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  accuracy: z.number().min(0).max(100_000),
+});
+export const checkOutSchema = z.object({
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  accuracy: z.number().min(0).max(100_000).optional(),
+});
+
+export const correctionSchema = z.object({
+  outTime: time,
+  reason: z.string().trim().min(3, "Add a short reason").max(500),
+});
+
+export const leaveCreateSchema = z
+  .object({
+    leaveTypeId: z.string().uuid(),
+    startDate: isoDate,
+    endDate: isoDate,
+    half: z.enum(["none", "first", "second"]).default("none"),
+    reason: z.string().trim().min(3, "Add a short reason").max(500),
+  })
+  .refine((v) => v.endDate >= v.startDate, { message: "End date can't be before the start date", path: ["endDate"] })
+  .refine((v) => v.half === "none" || v.startDate === v.endDate, {
+    message: "A half day must be a single date",
+    path: ["half"],
+  });
+
+export const leaveQuoteSchema = z.object({
+  leaveTypeId: z.string().uuid(),
+  startDate: isoDate,
+  endDate: isoDate,
+  half: z.enum(["none", "first", "second"]).default("none"),
+});
+
+export const dayRequestSchema = z.object({
+  kind: z.enum(DAY_KINDS),
+  dates: z.array(isoDate).min(1).max(10),
+  reason: z.string().trim().max(500).default(""),
+});
+
+export const decideSchema = z.object({
+  comment: z.string().trim().max(500).default(""),
+});
+export const rejectSchema = z.object({
+  comment: z.string().trim().min(3, "Add a comment so they know why").max(500),
+});
+
+export const onboardingSchema = z.object({
+  phone: phone.optional(),
+  personalEmail: email.optional().or(z.literal("")),
+  gender: z.enum(GENDERS).optional(),
+  emergencyName: z.string().trim().min(2).max(100).optional(),
+  emergencyRelation: z.string().trim().min(2).max(50).optional(),
+  emergencyPhone: phone.optional(),
+  complete: z.boolean().optional(),
+});
+
+export const employeeCreateSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email,
+  designation: z.string().trim().min(2).max(100),
+  department: z.string().trim().min(2).max(100),
+  managerEmail: email.optional().or(z.literal("")),
+  joiningDate: isoDate,
+  employmentType: z.enum(EMPLOYMENT_TYPES).default("full_time"),
+  role: z.enum(ROLES).default("employee"),
+  probationEndDate: isoDate.optional().or(z.literal("")),
+  gender: z.enum(GENDERS).optional().or(z.literal("")),
+  isFinance: z.boolean().default(false),
+});
+export const employeeUpdateSchema = employeeCreateSchema.partial().extend({
+  status: z.enum(["active", "offboarded"]).optional(),
+});
+
+export const balanceAdjustSchema = z.object({
+  delta: z.number().min(-60).max(60).refine((n) => n !== 0 && Number.isInteger(n * 2), "Use whole or half days"),
+  reason: z.string().trim().min(3).max(300),
+});
+
+export const leaveTypeUpdateSchema = z.object({
+  noticeDays: z.number().int().min(0).max(60).optional(),
+  maxDays: z.number().int().min(1).max(60).nullable().optional(),
+  halfDayAllowed: z.boolean().optional(),
+  documentAfterDays: z.number().int().min(1).max(60).nullable().optional(),
+  backdateDays: z.number().int().min(0).max(30).optional(),
+  active: z.boolean().optional(),
+});
+
+export const leaveSettingsSchema = z.object({
+  monthlyCredit: z.number().min(0).max(5).optional(),
+  probationCredit: z.number().min(0).max(5).optional(),
+  carryOverMax: z.number().min(0).max(60).optional(),
+});
+
+export const locationSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  type: z.enum(["office", "client"]),
+  address: z.string().trim().max(300).default(""),
+  lat: z.number().min(-90).max(90).nullable(),
+  lng: z.number().min(-180).max(180).nullable(),
+  radiusM: z.number().int().min(30).max(2000).default(100),
+  active: z.boolean().default(true),
+});
+
+export const correctionDecisionSchema = z.object({
+  approve: z.boolean(),
+  outTime: time.optional(),
+  comment: z.string().trim().max(500).default(""),
+});
+
+export const roleUpdateSchema = z.object({ role: z.enum(ROLES) });
+
+export type CheckInInput = z.infer<typeof checkInSchema>;
+export type LeaveCreateInput = z.infer<typeof leaveCreateSchema>;
+export type DayRequestInput = z.infer<typeof dayRequestSchema>;
+export type EmployeeCreateInput = z.infer<typeof employeeCreateSchema>;
