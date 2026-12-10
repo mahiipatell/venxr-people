@@ -1,11 +1,13 @@
 // Notifications (design: E08) and HR policies.
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { ago, longYearDate, todayIST } from "../lib/format";
 import { Markdown } from "../components/Markdown";
-import { EmptyState, ErrorState, Icon, Skeleton, TopBar } from "../components/kit";
+import { Banner, EmptyState, ErrorState, Icon, Skeleton, Spinner, Status, TopBar, useToast } from "../components/kit";
+
+const PdfView = lazy(() => import("../components/PdfView"));
 
 export function Notifications() {
   const qc = useQueryClient();
@@ -105,8 +107,9 @@ export function Policies() {
                 <span className="ico m"><Icon name="book" /></span>
                 <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
                   <span className="p b">{p.title}</span>
-                  <span className="s">{p.snippet ? `…${p.snippet}…` : `${p.category} · v${p.version}`}</span>
+                  <span className="s">{p.snippet ? `…${p.snippet}…` : `${p.category} · version ${p.version}${p.hasPdf ? " · PDF" : ""}`}</span>
                 </span>
+                {p.acked ? <Status tone="ok">Read</Status> : null}
                 <Icon name="next" />
               </Link>
             ))}
@@ -118,16 +121,69 @@ export function Policies() {
 }
 
 export function PolicyDetail() {
-  const { slug } = useParams();
-  const q = useQuery({ queryKey: ["policy", slug], queryFn: () => api<any>(`/policies/${slug}`) });
+  const { slug, version } = useParams();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const current = useQuery({ queryKey: ["policy", slug], queryFn: () => api<any>(`/policies/${slug}`) });
+  const old = useQuery({ queryKey: ["policy", slug, "v", version], queryFn: () => api<any>(`/policies/${slug}/versions/${version}`), enabled: Boolean(version) });
+  const ack = useMutation({
+    mutationFn: () => api(`/policies/${slug}/ack`, { body: {} }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["policy", slug] });
+      qc.invalidateQueries({ queryKey: ["policies"] });
+      toast({ text: "Thanks. HR can see you've read it." });
+    },
+  });
+  const c = current.data;
+  const isOld = Boolean(version) && c && Number(version) !== c.version;
+  const shown = isOld ? old.data : c;
+  const loading = current.isPending || (isOld && old.isPending);
+  const error = current.error ?? (isOld ? old.error : null);
   return (
     <>
-      <TopBar title={q.data?.title ?? "Policy"} sub={q.data ? `Version ${q.data.version} · from ${longYearDate(q.data.effectiveFrom)}` : undefined} back />
+      <TopBar title={c?.title ?? "Policy"} sub={shown ? `Version ${shown.version} · in effect from ${longYearDate(shown.effectiveFrom)}` : undefined} back />
       <main className="bd">
-        {q.isPending ? <Skeleton h={320} /> : q.error ? <ErrorState title="Couldn't load this policy" onRetry={() => q.refetch()} /> : (
-          <article className="card md">
-            <Markdown text={q.data.body} />
-          </article>
+        {loading ? <Skeleton h={320} /> : error ? <ErrorState title="Couldn't load this policy" onRetry={() => { current.refetch(); old.refetch(); }} /> : (
+          <>
+            {isOld && (
+              <Banner tone="warn" icon="info">
+                <p className="p"><span className="b">This is an old version ({shown.version}).</span> <Link className="lnk" to={`/policies/${slug}`}>Read the current one (version {c.version})</Link></p>
+              </Banner>
+            )}
+            {shown.body && (
+              <article className="card md">
+                <Markdown text={shown.body} />
+              </article>
+            )}
+            {shown.fileUrl && (
+              <Suspense fallback={<div className="center" style={{ padding: 40 }}><Spinner /></div>}>
+                <PdfView url={shown.fileUrl} title={c.title} />
+              </Suspense>
+            )}
+            {!isOld && (
+              c.ackedAt ? (
+                <p className="r8 s" style={{ justifyContent: "center", color: "var(--green-ink, #035E46)" }}><Icon name="check" size="s" />You confirmed you read version {c.version} on {longYearDate(String(c.ackedAt).slice(0, 10))}.</p>
+              ) : (
+                <button className="btn" disabled={ack.isPending} onClick={() => ack.mutate()}>{ack.isPending ? <Spinner white /> : <Icon name="check" />}I have read this</button>
+              )
+            )}
+            {c.versions?.length > 1 && (
+              <section className="col" style={{ gap: 8 }}>
+                <h2 className="t3">All versions</h2>
+                <div className="list">
+                  {c.versions.map((v: any) => (
+                    <Link key={v.version} to={v.version === c.version ? `/policies/${slug}` : `/policies/${slug}/v/${v.version}`} className="li" style={{ padding: "8px 16px" }}>
+                      <span className="col" style={{ gap: 0, flex: 1 }}>
+                        <span className="p b">Version {v.version}{v.version === c.version ? " · current" : ""}</span>
+                        <span className="s">In effect from {longYearDate(v.effectiveFrom)}{v.byName ? ` · uploaded by ${v.byName}` : ""}</span>
+                      </span>
+                      <Icon name="next" />
+                    </Link>
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
       </main>
     </>

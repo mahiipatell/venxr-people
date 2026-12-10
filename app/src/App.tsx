@@ -83,6 +83,7 @@ export default function App() {
         <Route path="org" element={<OrgChart />} />
         <Route path="policies" element={<Policies />} />
         <Route path="policies/:slug" element={<PolicyDetail />} />
+        <Route path="policies/:slug/v/:version" element={<PolicyDetail />} />
       </Route>
       <Route path="onboarding" element={<Lazy><Onboarding /></Lazy>} />
       {me.isHR && <Route path="admin/*" element={<Lazy><Admin /></Lazy>} />}

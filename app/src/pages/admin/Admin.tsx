@@ -10,6 +10,7 @@ import { LogoMark } from "../../components/Logo";
 import { useForceLight } from "../../lib/theme";
 import { AddEmployee, EmployeeDetail, Employees, ImportCsv } from "./Employees";
 import { Corrections, LeavePolicy, OffboardingDetail, OffboardingList, OnboardingTracker } from "./Hr";
+import { PolicyAdmin } from "./Policies";
 import { Locations } from "./Locations";
 
 export function useHrSummary() {
@@ -30,6 +31,7 @@ export default function Admin() {
     { to: "/admin/corrections", label: "Missed check-outs", icon: "clock", n: summary?.pendingCorrections },
     { to: "/admin/offboarding", label: "Offboarding", icon: "flag", n: summary?.offboarding },
     { to: "/admin/leave", label: "Leave policy", icon: "cal" },
+    { to: "/admin/policies", label: "Policies", icon: "book" },
   ];
   const badge = (n?: number) => (n ? <span className="st lil" style={{ marginLeft: "auto" }}>{n}</span> : null);
   return (
@@ -78,6 +80,7 @@ export default function Admin() {
           <Route path="offboarding" element={<OffboardingList />} />
           <Route path="offboarding/:id" element={<OffboardingDetail />} />
           <Route path="leave" element={<LeavePolicy />} />
+          <Route path="policies" element={<PolicyAdmin />} />
           {me.isSuperadmin && <Route path="locations" element={<Locations />} />}
           <Route path="*" element={<Navigate to="/admin/employees" replace />} />
         </Routes>

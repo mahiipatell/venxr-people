@@ -15,7 +15,8 @@ import { leaveRouter } from "./modules/leave";
 import { daysRouter } from "./modules/days";
 import { approvalsRouter } from "./modules/approvals";
 import { teamRouter } from "./modules/team";
-import { policiesRouter, notificationsRouter, locationsRouter } from "./modules/misc";
+import { notificationsRouter, locationsRouter } from "./modules/misc";
+import { hrPoliciesRouter, policiesRouter } from "./modules/policyCentre";
 import { hrRouter } from "./modules/hr";
 import { adminRouter } from "./modules/admin";
 import { hrExtraRouter, offboardingRouter } from "./modules/hrExtra";
@@ -78,6 +79,7 @@ export function createApp() {
   app.use("/locations", locationsRouter);
   app.use("/hr", requireHR, hrRouter);
   app.use("/hr", requireHR, hrExtraRouter);
+  app.use("/hr", requireHR, hrPoliciesRouter);
   app.use("/offboarding", offboardingRouter);
   app.use("/admin", requireSuperadmin, adminRouter);
 

@@ -215,3 +215,61 @@ describe("Org chart (M7)", () => {
     expect(Object.keys(esha)).not.toContain("phone");
   });
 });
+
+describe("Policy centre (M6)", () => {
+  const pdf = (text: string) =>
+    Buffer.from(
+      `%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n` +
+        `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 144]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n` +
+        `4 0 obj<</Length ${text.length + 30}>>stream\nBT /F1 12 Tf 20 100 Td (${text}) Tj ET\nendstream endobj\n` +
+        `5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF`,
+    );
+
+  it("lets HR upload a PDF; employees find it by words inside the PDF and read it", async () => {
+    const r = await hr
+      .upload("/hr/policies", "file", pdf("Economy class for trips under six hours"), "travel.pdf", "application/pdf")
+      .field("title", "Travel policy").field("category", "Money").field("effectiveFrom", "2026-12-15");
+    expect(r.status).toBe(201);
+    expect(r.body.slug).toBe("travel-policy");
+    expect(r.body.fileUrl).toMatch(/^\/files\//);
+    const found = await emp.get("/policies?q=economy");
+    expect(found.body.policies.map((p: { slug: string }) => p.slug)).toContain("travel-policy");
+    const read = await emp.get("/policies/travel-policy");
+    expect(read.body.version).toBe(1);
+    expect(read.body.versions).toHaveLength(1);
+  });
+
+  it("refuses a file that isn't a PDF, and employees can't upload", async () => {
+    const fake = await hr.upload("/hr/policies", "file", "hello", "x.pdf", "application/pdf").field("title", "Fake").field("category", "Misc").field("effectiveFrom", "2026-12-15");
+    expect(fake.status).toBe(400);
+    const emp1 = await emp.upload("/hr/policies", "file", pdf("x"), "x.pdf", "application/pdf").field("title", "Nope").field("category", "Misc").field("effectiveFrom", "2026-12-15");
+    expect(emp1.status).toBe(403);
+  });
+
+  it("keeps the old version when a new one is uploaded, and tracks who has read it", async () => {
+    expect((await emp.post("/policies/travel-policy/ack")).status).toBe(200);
+    expect((await emp.get("/policies/travel-policy")).body.ackedAt).toBeTruthy();
+    const v2 = await hr
+      .upload("/hr/policies/travel-policy/versions", "file", pdf("Business class for trips over six hours"), "travel2.pdf", "application/pdf")
+      .field("title", "Travel policy").field("category", "Money").field("effectiveFrom", "2027-01-01").field("note", "Business class for long trips");
+    expect(v2.status).toBe(201);
+    expect(v2.body.version).toBe(2);
+    expect(v2.body.versions.map((v: { version: number }) => v.version)).toEqual([2, 1]);
+    const old = await emp.get("/policies/travel-policy/versions/1");
+    expect(old.body.effectiveFrom).toBe("2026-12-15");
+    // Reading v1 doesn't count for v2.
+    expect((await emp.get("/policies/travel-policy")).body.ackedAt).toBeNull();
+    const reads = await hr.get("/policies".replace("/policies", "/hr/policies/travel-policy/reads"));
+    expect(reads.body.version).toBe(2);
+    // Employees were told about the update.
+    const notes = (await emp.get("/notifications")).body.items.map((n: { title: string }) => n.title);
+    expect(notes).toContain("Updated policy: Travel policy");
+  });
+
+  it("hides a policy from employees but not from HR", async () => {
+    await hr.post("/hr/policies/travel-policy/visibility", { active: false });
+    expect((await emp.get("/policies/travel-policy")).status).toBe(404);
+    expect((await hr.get("/policies/travel-policy")).status).toBe(200);
+    await hr.post("/hr/policies/travel-policy/visibility", { active: true });
+  });
+});

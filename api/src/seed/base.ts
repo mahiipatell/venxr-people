@@ -43,6 +43,12 @@ export async function seedBase(log = console.log): Promise<void> {
        ON CONFLICT (slug) DO NOTHING`,
       [p.slug, p.title, p.category, "2026-12-11", p.body],
     );
+    await pool.query(
+      `INSERT INTO policy_versions (policy_id, version, title, category, effective_from, body)
+       SELECT id, version, title, category, effective_from, body FROM policies WHERE slug = $1
+       ON CONFLICT DO NOTHING`,
+      [p.slug],
+    );
   }
 
   // Locations: the Pune office pin is set on site; client sites stay off until HR gives addresses.

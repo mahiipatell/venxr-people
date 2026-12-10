@@ -145,6 +145,15 @@ export const correctionDecisionSchema = z.object({
 export const offboardStartSchema = z.object({ lastWorkingDay: isoDate });
 export const clearanceSchema = z.object({ kind: z.enum(["hr", "manager", "finance"]) });
 
+/** HR policy upload (M6). The PDF travels as a file; these are the form fields beside it. */
+export const policyUploadSchema = z.object({
+  title: z.string().trim().min(2, "Add a title").max(120),
+  category: z.string().trim().min(2, "Add a category").max(60),
+  effectiveFrom: isoDate,
+  body: z.string().trim().max(50_000).default(""),
+  note: z.string().trim().max(300).default(""),
+});
+
 export const roleUpdateSchema = z.object({ role: z.enum(ROLES) });
 
 export type CheckInInput = z.infer<typeof checkInSchema>;

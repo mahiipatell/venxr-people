@@ -553,3 +553,7 @@ textarea.in{min-height:96px}
 .bd > .search{flex:none;max-width:none;min-height:48px}
 :root[data-theme=dark] .search{background:#0c0c55;color:#b7d2ff;box-shadow:0 0 0 1px rgba(183,210,255,.18)}
 :root[data-theme=dark] .search input::placeholder{color:#8f9fc8}
+
+/* Policy PDFs drawn in-app (M6) */
+.pdf-pages{display:flex;flex-direction:column;gap:12px}
+.pdf-pages canvas{display:block;border-radius:12px;background:#fff;box-shadow:var(--shadow)}
