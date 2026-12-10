@@ -1,6 +1,6 @@
 // Profile (design: E08 Profile): personal details the person edits, job details HR sets.
 // Also the person directory and someone else's profile, in the same style.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EMPLOYMENT_LABELS, GENDER_LABELS, type EmploymentType, type Gender } from "@venxr/shared/src/constants";
@@ -78,6 +78,7 @@ export default function MyProfile() {
           {me.isHR && <MenuLink to="/admin" icon="sliders" label="HR admin" sub="Employees, onboarding, leave policy" />}
           {(me.isManager || me.isHR) && <MenuLink to="/attendance" icon="clock" label="My attendance" />}
           <MenuLink to="/people" icon="users" label="People" sub="Find anyone at Venxr" />
+          <MenuLink to="/org" icon="list" label="Org chart" sub="Who reports to whom" />
           <MenuLink to="/policies" icon="book" label="HR policies" />
         </nav>
         <button className="btn sec" onClick={() => signOut()}><Icon name="logout" />Sign out</button>
@@ -236,6 +237,7 @@ export function People() {
     <>
       <TopBar title="People" back />
       <main className="bd">
+        <Link to="/org" className="act" style={{ minHeight: 56 }}><span className="sq"><Icon name="list" /></span><span className="t3" style={{ flex: 1 }}>Org chart</span><Icon name="next" /></Link>
         <label className="search" style={{ width: "100%" }}>
           <Icon name="search" />
           <input type="search" placeholder="Search by name, team or role" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />
@@ -288,6 +290,14 @@ export function Person() {
               <h2 className="t2">{p.name}</h2>
               <p className="s">{p.designation} · {p.employeeCode}</p>
             </section>
+            {p.chain?.length > 0 && (
+              <nav className="r8 wrap" aria-label="Reporting line" style={{ justifyContent: "center", gap: "4px 8px" }}>
+                {p.chain.map((c: any) => (
+                  <Fragment key={c.id}><Link to={`/people/${c.id}`} className="lnk" style={{ fontSize: 13 }}>{c.name}</Link><span className="s">›</span></Fragment>
+                ))}
+                <span className="s b">{p.name.split(" ")[0]}</span>
+              </nav>
+            )}
             <section className="card" style={{ padding: 16, gap: 0 }}>
               <Row label="Work email" value={<a href={`mailto:${p.email}`}>{p.email}</a>} />
               <Row label="Department" value={p.department} />

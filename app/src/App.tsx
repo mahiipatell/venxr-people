@@ -16,6 +16,7 @@ const MyAttendance = lazy(() => import("./pages/Attendance"));
 const MyProfile = lazy(() => import("./pages/Profile"));
 const People = lazy(() => import("./pages/Profile").then((m) => ({ default: m.People })));
 const Person = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Person })));
+const OrgChart = lazy(() => import("./pages/Org"));
 const Notifications = lazy(() => import("./pages/Info").then((m) => ({ default: m.Notifications })));
 const Policies = lazy(() => import("./pages/Info").then((m) => ({ default: m.Policies })));
 const PolicyDetail = lazy(() => import("./pages/Info").then((m) => ({ default: m.PolicyDetail })));
@@ -79,6 +80,7 @@ export default function App() {
         <Route path="notifications" element={<Notifications />} />
         <Route path="people" element={<People />} />
         <Route path="people/:id" element={<Person />} />
+        <Route path="org" element={<OrgChart />} />
         <Route path="policies" element={<Policies />} />
         <Route path="policies/:slug" element={<PolicyDetail />} />
       </Route>

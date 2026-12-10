@@ -195,3 +195,23 @@ describe("CSV import with employee IDs and managers", () => {
     expect((await hr.get("/hr/employees?q=asha.csv")).body.employees[0].employeeCode).toBe("CSV-1");
   });
 });
+
+describe("Org chart (M7)", () => {
+  it("lists everyone active with their manager, and a profile shows the full reporting line", async () => {
+    const org = await emp.get("/people/org");
+    expect(org.status).toBe(200);
+    const byEmail = new Map<string, { id: string; managerId: string | null }>(
+      (await hr.get("/hr/employees?status=active")).body.employees.map((e: { email: string; id: string }) => [e.email, e]),
+    );
+    const esha = org.body.people.find((p: { id: string }) => p.id === ids.emp);
+    expect(esha.managerId).toBe(ids.mgr);
+    expect(org.body.people.length).toBeGreaterThanOrEqual(byEmail.size);
+    const pooja = byEmail.get("pooja@venxr.tech")!;
+    // Manav → Pooja; give Manav a manager to make a 3-level line.
+    await hr.patch(`/hr/employees/${ids.mgr}`, { managerEmail: "sa@venxr.tech" });
+    const prof = await emp.get(`/people/${pooja.id}`);
+    expect(prof.body.chain.map((c: { name: string }) => c.name)).toEqual(["Sana Super", "Manav Manager"]);
+    // Private fields stay hidden in the org data.
+    expect(Object.keys(esha)).not.toContain("phone");
+  });
+});

@@ -531,3 +531,25 @@ textarea.in{min-height:96px}
 :root:not([data-theme=dark]) :is(.in::placeholder,.in.ph-t){color:#6E738D}
 :root:not([data-theme=dark]) .side .sec{color:#6B7090}
 :root:not([data-theme=dark]) .side .brand span{color:#5A61AA}
+
+/* Org chart (M7) */
+.org-root,.org-kids{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.org-kids{margin:8px 0 0 20px;padding-left:16px;border-left:2px solid var(--periwinkle)}
+.org-li{position:relative}
+.org-kids>.org-li::before{content:"";position:absolute;left:-16px;top:28px;width:14px;border-top:2px solid var(--periwinkle)}
+.org-node{display:flex;align-items:center;gap:8px;background:var(--card,#fff);border-radius:20px;padding:8px 8px 8px 12px;box-shadow:var(--shadow)}
+.org-node.me{box-shadow:inset 0 0 0 2px var(--navy),var(--shadow)}
+.org-who{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-decoration:none;color:inherit;min-height:40px}
+.org-tog{display:flex;align-items:center;gap:4px;min-height:40px;min-width:48px;padding:0 10px;border:0;border-radius:999px;background:var(--lavender);color:var(--navy);font:600 13px/16px var(--poppins);cursor:pointer;flex:none}
+.org-tog[aria-expanded=true]{background:var(--periwinkle)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root[data-theme=dark] .org-node{background:#0c0c55}
+:root[data-theme=dark] .org-kids,:root[data-theme=dark] .org-kids>.org-li::before{border-color:rgba(183,210,255,.25)}
+:root[data-theme=dark] .org-tog{background:#15156b;color:#f8f9fd}
+:root:not([data-theme=dark]) .org-tog{background:#E8ECFB;color:#2E3480}
+:root:not([data-theme=dark]) .org-tog[aria-expanded=true]{background:#DCE2F8}
+:root:not([data-theme=dark]) .org-node.me{box-shadow:inset 0 0 0 2px #8C93D6,0 4px 16px rgba(30,35,90,.04)}
+/* Search boxes in phone screens: don't stretch vertically inside a column layout. */
+.bd > .search{flex:none;max-width:none;min-height:48px}
+:root[data-theme=dark] .search{background:#0c0c55;color:#b7d2ff;box-shadow:0 0 0 1px rgba(183,210,255,.18)}
+:root[data-theme=dark] .search input::placeholder{color:#8f9fc8}

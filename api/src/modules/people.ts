@@ -131,6 +131,19 @@ peopleRouter.get("/", async (req, res) => {
   res.json({ people: page, nextCursor: rows.length > 50 && last ? `${last.name}|${last.id}` : null });
 });
 
+/** Everyone active, with who they report to: the client draws the org chart from this (M7). */
+peopleRouter.get("/org", async (_req, res) => {
+  const rows = await query<{ id: string; name: string; designation: string; department: string; managerId: string | null; photoId: string | null }>(
+    `SELECT u.id, u.name, u.designation, u.department, u.photo_file_id AS "photoId",
+            CASE WHEN m.status = 'active' THEN u.manager_id END AS "managerId"
+     FROM users u LEFT JOIN users m ON m.id = u.manager_id
+     WHERE u.status = 'active'
+     ORDER BY lower(u.name)
+     LIMIT 5000`,
+  );
+  res.json({ people: rows.map(({ photoId, ...r }) => ({ ...r, photoUrl: photoId ? signFileLink(photoId) : null })) });
+});
+
 peopleRouter.get("/:id", async (req, res) => {
   const viewer = me(req);
   const profile = await loadProfile(req.params.id);
@@ -139,9 +152,18 @@ peopleRouter.get("/:id", async (req, res) => {
     `SELECT id, name, designation, photo_file_id AS "photoId" FROM users WHERE manager_id = $1 AND status = 'active' ORDER BY name`,
     [req.params.id],
   );
+  const chain = await query<{ id: string; name: string; designation: string }>(
+    `WITH RECURSIVE up AS (
+       SELECT m.id, m.name, m.designation, m.manager_id, 1 AS depth FROM users u JOIN users m ON m.id = u.manager_id WHERE u.id = $1
+       UNION ALL
+       SELECT m.id, m.name, m.designation, m.manager_id, up.depth + 1 FROM up JOIN users m ON m.id = up.manager_id WHERE up.depth < 20
+     ) SELECT id, name, designation FROM up ORDER BY depth DESC`,
+    [req.params.id],
+  );
   const canSeePrivate = viewer.id === profile.id || isHR(viewer);
   const result: Record<string, unknown> = { ...profile };
   if (!canSeePrivate) for (const f of PRIVATE_FIELDS) delete result[f];
+  result.chain = chain;
   result.reports = reports.map(({ photoId, ...r }) => ({ ...r, photoUrl: photoId ? signFileLink(photoId) : null }));
   res.json(result);
 });
