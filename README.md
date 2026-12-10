@@ -31,6 +31,7 @@ Venxr's HR app: GPS attendance, leave, WFH and On duty requests, approvals, a pe
 | Shared rules | `shared/`: leave maths, dates, geofence distance and request schemas, used by both app and API |
 | Database | PostgreSQL (Supabase, Singapore) with the `pg` driver and plain SQL migrations |
 | Hosting | Vercel (app), Render free tier in Singapore (API), cron-job.org keep-alive |
+| Email | Brevo HTTPS API for login codes (Gmail SMTP as an option on paid hosting) |
 | Monitoring | Sentry (errors only, no personal data) |
 | Tests | Vitest + Supertest against a real Postgres; autocannon load test |
 
@@ -72,7 +73,7 @@ Load test on a laptop: 200 simultaneous check-ins, all succeeded in under 0.5 s;
 
 ## Deploy
 
-- **API (Render):** build `npm ci --include=dev --workspace=api --workspace=shared && npm run build --workspace=api`, start `npm start --workspace=api`. Environment: `NODE_ENV=production`, `DATABASE_URL` (Supabase **session pooler**), `DB_SCHEMA=venxr`, `SMTP_USER`, `SMTP_PASS` (Gmail app password), `APP_ORIGIN`, `SUPERADMIN_EMAIL`, `SENTRY_DSN`. Migrations and base data run on start. `JWT_SECRET` is optional; if unset, one is generated and kept in the database.
+- **API (Render):** build `npm ci --include=dev --workspace=api --workspace=shared && npm run build --workspace=api`, start `npm start --workspace=api`. Environment: `NODE_ENV=production`, `DATABASE_URL` (Supabase **session pooler**), `DB_SCHEMA=venxr`, `BREVO_API_KEY` + `MAIL_FROM_EMAIL` (login-code email over HTTPS; Render's free tier blocks SMTP ports; on paid hosting `SMTP_USER` + `SMTP_PASS` with a Gmail app password also work), `APP_ORIGIN`, `SUPERADMIN_EMAIL`, `SENTRY_DSN`. Migrations and base data run on start. `JWT_SECRET` is optional; if unset, one is generated and kept in the database.
 - **App (Vercel):** root directory `app`; see `app/vercel.json`. Environment: `VITE_API_URL`, `VITE_SENTRY_DSN`.
 - **Android:** `.github/workflows/android-apk.yml` builds a debug-signed APK on every push. Set the repository variable `VITE_API_URL`.
 

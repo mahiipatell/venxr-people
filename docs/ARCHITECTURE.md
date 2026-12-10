@@ -11,6 +11,7 @@ Mahi Patel, Product Engineer · 11 Dec 2026
 | Validation | Zod schemas in `shared/` | The app and the API check requests with the same rules. Malformed input gets a 400, never a 500. |
 | Database | PostgreSQL on Supabase (Singapore), plain SQL migrations, `pg` driver | Constraints enforce the rules that must never break (one open session per person, one request per day). No ORM binary to install. Tables live in a private `venxr` schema, out of reach of Supabase's public Data API. |
 | Hosting | Render free tier (Singapore, next to the database), Vercel CDN for the app | API and database in the same region, so each query is one short hop. |
+| Email | Brevo's HTTPS API | Render's free tier blocks SMTP ports; HTTPS isn't blocked. HR can also show a login code in the app. |
 | Monitoring | Sentry, errors only; cron-job.org health ping | Crashes are seen before users report them. The ping keeps Render's free tier awake and emails if the API goes down. |
 
 ## Request path
@@ -51,7 +52,7 @@ Three stored roles (`superadmin`, `hr`, `employee`). **Manager is derived**: any
 | No background location or auto check-out (iPhone web apps can't, and the privacy rule says never) | The missed check-out flow covers it |
 | In-app notifications only (push on iPhone needs iOS 16.4+ and an installed PWA) | Add web push |
 | No offline check-in; a check-in must reach the server | Queue and verify later |
-| Login codes are sent from a personal Gmail | Send from Venxr's Microsoft 365 or a domain mail service |
+| Login codes are sent through Brevo from a personal Gmail address (Render's free tier blocks SMTP) | Send from a verified Venxr domain |
 | Free tiers: Render sleeps without the ping; Supabase pauses after a week idle; Vercel Hobby is non-commercial | Paid plans if Venxr keeps the app |
 | Office pin set on site; festival holiday dates are estimates | HR confirms |
 | A manager may notice a WFH day they never approved (women's health) | Every WFH day sends the same neutral note to reduce this |
