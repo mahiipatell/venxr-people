@@ -1,7 +1,7 @@
 -- Venxr People: initial schema.
 -- Timestamps are UTC (timestamptz). Work dates are IST calendar dates (date).
+-- gen_random_uuid() is built into Postgres 13+, so no extension is needed.
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 -- People -------------------------------------------------------------------
 
