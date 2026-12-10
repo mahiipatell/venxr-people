@@ -1,40 +1,56 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./lib/auth";
-import { Layout } from "./components/Layout";
-import { Logo } from "./components/Logo";
+import { BottomNav } from "./components/kit";
+import { LogoMark } from "./components/Logo";
 import Login from "./pages/Login";
 import Home from "./pages/Home";
 
 // Everything but Login and Home loads only when first opened, so the app starts fast.
 const Onboarding = lazy(() => import("./pages/Onboarding"));
-const Requests = lazy(() => import("./pages/Requests"));
+const ApplyLeave = lazy(() => import("./pages/Leave"));
+const RequestWfh = lazy(() => import("./pages/Wfh"));
+const MissedCheckout = lazy(() => import("./pages/Missed"));
+const MyRequests = lazy(() => import("./pages/Requests"));
+const MyAttendance = lazy(() => import("./pages/Attendance"));
+const MyProfile = lazy(() => import("./pages/Profile"));
+const People = lazy(() => import("./pages/Profile").then((m) => ({ default: m.People })));
+const Person = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Person })));
+const Notifications = lazy(() => import("./pages/Info").then((m) => ({ default: m.Notifications })));
+const Policies = lazy(() => import("./pages/Info").then((m) => ({ default: m.Policies })));
+const PolicyDetail = lazy(() => import("./pages/Info").then((m) => ({ default: m.PolicyDetail })));
+const Approvals = lazy(() => import("./pages/Approvals"));
 const Team = lazy(() => import("./pages/Team"));
-const People = lazy(() => import("./pages/People").then((m) => ({ default: m.People })));
-const Profile = lazy(() => import("./pages/People").then((m) => ({ default: m.Profile })));
-const More = lazy(() => import("./pages/More").then((m) => ({ default: m.More })));
-const Policies = lazy(() => import("./pages/More").then((m) => ({ default: m.Policies })));
-const PolicyDetail = lazy(() => import("./pages/More").then((m) => ({ default: m.PolicyDetail })));
-const Notifications = lazy(() => import("./pages/More").then((m) => ({ default: m.Notifications })));
-const Employees = lazy(() => import("./pages/admin/Employees").then((m) => ({ default: m.Employees })));
-const EmployeeDetail = lazy(() => import("./pages/admin/Employees").then((m) => ({ default: m.EmployeeDetail })));
-const Corrections = lazy(() => import("./pages/admin/Settings").then((m) => ({ default: m.Corrections })));
-const LeaveSettings = lazy(() => import("./pages/admin/Settings").then((m) => ({ default: m.LeaveSettings })));
-const Locations = lazy(() => import("./pages/admin/Settings").then((m) => ({ default: m.Locations })));
+const Admin = lazy(() => import("./pages/admin/Admin"));
 
 function Splash() {
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-navy">
-      <div className="animate-pulse">
-        <Logo light size={48} />
-      </div>
+    <div className="center" style={{ minHeight: "100dvh", justifyContent: "center", background: "var(--navy)" }} aria-label="Loading">
+      <LogoMark size={64} light />
     </div>
   );
 }
 
 function Lazy({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<div className="ph" />}>{children}</Suspense>;
+}
+
+/** Phone-width column with the bottom navigation. */
+function WithNav() {
   return (
-    <Suspense fallback={<div className="mx-auto min-h-dvh max-w-md bg-arctic" />}>{children}</Suspense>
+    <div className="ph">
+      <Lazy><Outlet /></Lazy>
+      <BottomNav />
+    </div>
+  );
+}
+
+/** Phone-width column for full-screen forms (back arrow, no navigation). */
+function Plain() {
+  return (
+    <div className="ph">
+      <Lazy><Outlet /></Lazy>
+    </div>
   );
 }
 
@@ -42,33 +58,36 @@ export default function App() {
   const { status, me } = useAuth();
   if (status === "loading") return <Splash />;
   if (status === "signed_out" || !me) return <Login />;
+  const lead = me.isManager || me.isHR;
 
   return (
-    <Lazy>
-      <Routes>
-        <Route path="/onboarding" element={<Onboarding />} />
-        <Route element={<Layout />}>
-          <Route index element={me.onboardingStatus === "invited" ? <Navigate to="/onboarding" replace /> : <Home />} />
-          <Route path="requests" element={<Requests />} />
-          {(me.isManager || me.isHR) && <Route path="team/:tab?" element={<Team />} />}
-          <Route path="people" element={<People />} />
-          <Route path="people/:id" element={<Profile />} />
-          <Route path="more" element={<More />} />
-          <Route path="policies" element={<Policies />} />
-          <Route path="policies/:slug" element={<PolicyDetail />} />
-          <Route path="notifications" element={<Notifications />} />
-          {me.isHR && (
-            <>
-              <Route path="admin/employees" element={<Employees />} />
-              <Route path="admin/employees/:id" element={<EmployeeDetail />} />
-              <Route path="admin/corrections" element={<Corrections />} />
-              <Route path="admin/leave" element={<LeaveSettings />} />
-            </>
-          )}
-          {me.isSuperadmin && <Route path="admin/locations" element={<Locations />} />}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </Lazy>
+    <Routes>
+      <Route element={<WithNav />}>
+        <Route index element={me.onboardingStatus === "invited" ? <Navigate to="/onboarding" replace /> : <Home />} />
+        <Route path="requests" element={<MyRequests />} />
+        <Route path="profile" element={<MyProfile />} />
+        <Route path="attendance" element={<MyAttendance />} />
+        {lead && <Route path="approvals" element={<Approvals />} />}
+        {lead && <Route path="team/:tab?" element={<Team />} />}
+        {/* Employees reach Leave from the bottom bar, so it keeps the bar. */}
+        {!lead && <Route path="leave" element={<ApplyLeave />} />}
+      </Route>
+      <Route element={<Plain />}>
+        {lead && <Route path="leave" element={<ApplyLeave />} />}
+        <Route path="wfh" element={<RequestWfh />} />
+        <Route path="missed/:id" element={<MissedCheckout />} />
+        <Route path="notifications" element={<Notifications />} />
+        <Route path="people" element={<People />} />
+        <Route path="people/:id" element={<Person />} />
+        <Route path="policies" element={<Policies />} />
+        <Route path="policies/:slug" element={<PolicyDetail />} />
+      </Route>
+      <Route path="onboarding" element={<Lazy><Onboarding /></Lazy>} />
+      {me.isHR && <Route path="admin/*" element={<Lazy><Admin /></Lazy>} />}
+      {/* Old links from notifications */}
+      <Route path="team/approvals" element={<Navigate to="/approvals" replace />} />
+      <Route path="more" element={<Navigate to="/profile" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   );
 }

@@ -45,7 +45,7 @@ attendanceRouter.get("/today", async (req, res) => {
   const user = me(req);
   await closeStaleSessions(user.id);
   const today = todayIST();
-  const [sessions, locations, consent, dayReq, leave, missed] = await Promise.all([
+  const [sessions, locations, consent, dayReq, leave, missed, holiday] = await Promise.all([
     query(
       `SELECT ${SESSION_COLUMNS} FROM attendance_sessions s LEFT JOIN locations l ON l.id = s.location_id
        WHERE s.user_id = $1 AND (s.work_date = $2 OR s.status = 'open') ORDER BY s.in_at`,
@@ -72,6 +72,7 @@ attendanceRouter.get("/today", async (req, res) => {
        ORDER BY s.work_date DESC`,
       [user.id, addDays(today, -CORRECTION_WINDOW_DAYS)],
     ),
+    one<{ name: string }>("SELECT name FROM holidays WHERE date = $1", [today]),
   ]);
   const open = sessions.find((s) => s.status === "open") ?? null;
   const closedMinutes = sessions
@@ -88,13 +89,42 @@ attendanceRouter.get("/today", async (req, res) => {
     approvedDay: dayReq ? (dayReq.kind === "on_duty" ? "on_duty" : "wfh") : null,
     leaveToday: leave ? { half: leave.half, typeName: leave.typeName } : null,
     missedCheckouts: missed,
+    holiday: holiday?.name ?? null,
   });
 });
+
+/**
+ * Optional Idempotency-Key header: the app sends one per tap, so a retry after a
+ * timeout returns the first result instead of acting twice (PRD §9).
+ */
+function requestKey(req: import("express").Request): string | null {
+  const raw = req.headers["idempotency-key"];
+  const key = typeof raw === "string" ? raw.trim() : "";
+  if (!key) return null;
+  if (key.length > 100 || !/^[A-Za-z0-9_\-:.]+$/.test(key)) throw badRequest("BAD_KEY", "Invalid Idempotency-Key header.");
+  return key;
+}
+
+const RETURNED_SESSION = `id, work_date AS "workDate", mode, location_id AS "locationId", in_at AS "inAt",
+  out_at AS "outAt", status, minutes`;
+
+async function sessionByKey(userId: string, column: "in_request_key" | "out_request_key", key: string | null) {
+  if (!key) return undefined;
+  return one(`SELECT ${RETURNED_SESSION} FROM attendance_sessions WHERE user_id = $1 AND ${column} = $2`, [userId, key]);
+}
 
 attendanceRouter.post("/check-in", async (req, res) => {
   const user = me(req);
   const input = parse(checkInSchema, req.body);
   const today = todayIST();
+  const key = requestKey(req);
+
+  // A retry of a check-in that already went through: answer with the same session.
+  const repeat = await sessionByKey(user.id, "in_request_key", key);
+  if (repeat) {
+    res.status(200).json(repeat);
+    return;
+  }
 
   const consent = await one("SELECT version FROM consents WHERE user_id = $1 AND kind = 'location'", [user.id]);
   if (!consent) throw forbidden("Allow location use first.");
@@ -163,15 +193,20 @@ attendanceRouter.post("/check-in", async (req, res) => {
 
   try {
     const session = await one(
-      `INSERT INTO attendance_sessions (user_id, work_date, mode, location_id, in_at, in_lat, in_lng, in_accuracy)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, work_date AS "workDate", mode, location_id AS "locationId", in_at AS "inAt", status`,
-      [user.id, today, mode, locationId, now(), input.lat, input.lng, input.accuracy],
+      `INSERT INTO attendance_sessions (user_id, work_date, mode, location_id, in_at, in_lat, in_lng, in_accuracy, in_request_key)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       RETURNING ${RETURNED_SESSION}`,
+      [user.id, today, mode, locationId, now(), input.lat, input.lng, input.accuracy, key],
     );
     res.status(201).json(session);
   } catch (err) {
     // Two taps at the same moment: the database lets only one through.
     if ((err as { code?: string }).code === "23505") {
+      const same = await sessionByKey(user.id, "in_request_key", key);
+      if (same) {
+        res.status(200).json(same);
+        return;
+      }
       const existing = await one<{ inAt: Date }>(
         `SELECT in_at AS "inAt" FROM attendance_sessions WHERE user_id = $1 AND status = 'open'`,
         [user.id],
@@ -185,31 +220,84 @@ attendanceRouter.post("/check-in", async (req, res) => {
 attendanceRouter.post("/check-out", async (req, res) => {
   const user = me(req);
   const input = parse(checkOutSchema, req.body);
+  const key = requestKey(req);
+  const repeat = await sessionByKey(user.id, "out_request_key", key);
+  if (repeat) {
+    res.json(repeat);
+    return;
+  }
   await closeStaleSessions(user.id);
   const t = now();
   const session = await one(
     `UPDATE attendance_sessions
-     SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed',
+     SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed', out_request_key = $6,
          minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int
      WHERE user_id = $1 AND status = 'open'
-     RETURNING id, work_date AS "workDate", mode, in_at AS "inAt", out_at AS "outAt", status, minutes`,
-    [user.id, t, input.lat ?? null, input.lng ?? null, input.accuracy ?? null],
+     RETURNING ${RETURNED_SESSION}`,
+    [user.id, t, input.lat ?? null, input.lng ?? null, input.accuracy ?? null, key],
   );
-  if (!session) throw conflict("NOT_CHECKED_IN", "You're not checked in.");
+  if (!session) {
+    // Lost the race with a parallel retry of this same tap: return what it did.
+    const same = await sessionByKey(user.id, "out_request_key", key);
+    if (same) {
+      res.json(same);
+      return;
+    }
+    throw conflict("NOT_CHECKED_IN", "You're not checked in.");
+  }
   res.json(session);
 });
 
 attendanceRouter.get("/history", async (req, res) => {
   const user = me(req);
   const month = typeof req.query.month === "string" && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : todayIST().slice(0, 7);
-  const sessions = await query(
-    `SELECT ${SESSION_COLUMNS}, c.status AS "correctionStatus"
-     FROM attendance_sessions s LEFT JOIN locations l ON l.id = s.location_id
-     LEFT JOIN checkout_corrections c ON c.session_id = s.id
-     WHERE s.user_id = $1 AND to_char(s.work_date, 'YYYY-MM') = $2 ORDER BY s.in_at DESC`,
-    [user.id, month],
+  const start = `${month}-01`;
+  const [sessions, leave, days, holidays] = await Promise.all([
+    query(
+      `SELECT ${SESSION_COLUMNS}, c.status AS "correctionStatus", c.decided_at AS "correctedAt"
+       FROM attendance_sessions s LEFT JOIN locations l ON l.id = s.location_id
+       LEFT JOIN checkout_corrections c ON c.session_id = s.id
+       WHERE s.user_id = $1 AND to_char(s.work_date, 'YYYY-MM') = $2 ORDER BY s.in_at DESC`,
+      [user.id, month],
+    ),
+    // Approved leave in the month (for the calendar's "Leave" colour).
+    query(
+      `SELECT start_date AS "startDate", end_date AS "endDate", half FROM leave_requests
+       WHERE user_id = $1 AND status = 'approved' AND start_date <= ($2::date + interval '1 month' - interval '1 day') AND end_date >= $2::date`,
+      [user.id, start],
+    ),
+    query(
+      `SELECT date, CASE WHEN kind = 'on_duty' THEN 'on_duty' ELSE 'wfh' END AS kind FROM day_requests
+       WHERE user_id = $1 AND status = 'approved' AND to_char(date, 'YYYY-MM') = $2`,
+      [user.id, month],
+    ),
+    query("SELECT date, name FROM holidays WHERE to_char(date, 'YYYY-MM') = $1", [month]),
+  ]);
+  res.json({ month, today: todayIST(), sessions, leave, days, holidays });
+});
+
+/** My missed check-out reports, for the Requests screen. */
+attendanceRouter.get("/corrections", async (req, res) => {
+  const user = me(req);
+  const rows = await query(
+    `SELECT c.id, c.status, c.reason, c.requested_out_at AS "requestedOutAt", c.final_out_at AS "finalOutAt", c.comment,
+            c.created_at AS "createdAt", c.decided_at AS "decidedAt", s.work_date AS "workDate", d.name AS "decidedByName"
+     FROM checkout_corrections c JOIN attendance_sessions s ON s.id = c.session_id LEFT JOIN users d ON d.id = c.decided_by
+     WHERE c.user_id = $1 ORDER BY s.work_date DESC LIMIT 50`,
+    [user.id],
   );
-  res.json({ month, sessions });
+  res.json({ corrections: rows });
+});
+
+/** Withdraw a missed check-out report that HR hasn't decided yet. */
+attendanceRouter.post("/corrections/:id/cancel", async (req, res) => {
+  const user = me(req);
+  const rows = await query("DELETE FROM checkout_corrections WHERE id = $1 AND user_id = $2 AND status = 'pending' RETURNING id", [
+    req.params.id,
+    user.id,
+  ]);
+  if (rows.length === 0) throw conflict("CANT_CANCEL", "HR has already decided this one.");
+  res.json({ ok: true });
 });
 
 /** The employee reports the real check-out time of an Incomplete day. HR then decides. */

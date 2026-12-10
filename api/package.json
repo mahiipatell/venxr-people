@@ -13,7 +13,10 @@
     "seed:demo:clear": "tsx --env-file-if-exists=.env src/seed/demo.ts --clear",
     "loadtest": "tsx --env-file-if-exists=.env tests/loadtest.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "seed:sample": "tsx --env-file-if-exists=.env src/seed/sample.ts",
+    "seed:sample:clear": "tsx --env-file-if-exists=.env src/seed/sample.ts --clear",
+    "seed:sample:built": "node dist/seed-sample.js"
   },
   "dependencies": {
     "@sentry/node": "^11.25.0",

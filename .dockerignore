@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+!**/.env.example
+app/android
+app/dev-dist
+.git
+*.apk
+coverage

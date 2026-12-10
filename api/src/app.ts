@@ -15,9 +15,10 @@ import { leaveRouter } from "./modules/leave";
 import { daysRouter } from "./modules/days";
 import { approvalsRouter } from "./modules/approvals";
 import { teamRouter } from "./modules/team";
-import { policiesRouter, notificationsRouter } from "./modules/misc";
+import { policiesRouter, notificationsRouter, locationsRouter } from "./modules/misc";
 import { hrRouter } from "./modules/hr";
 import { adminRouter } from "./modules/admin";
+import { hrExtraRouter, offboardingRouter } from "./modules/hrExtra";
 import { filesRouter } from "./modules/files";
 
 export function createApp() {
@@ -39,6 +40,21 @@ export function createApp() {
     }),
   );
   app.use(compression());
+  if (!config.isTest) {
+    // One line per request: method, route path (no query string, no body), status, time.
+    // No names, emails or locations ever reach the log.
+    app.use((req, res, next) => {
+      const started = process.hrtime.bigint();
+      res.on("finish", () => {
+        const ms = Number(process.hrtime.bigint() - started) / 1e6;
+        const full = req.originalUrl.split("?")[0];
+        if (full === "/health" && res.statusCode === 200) return;
+        const path = full.replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, ":id");
+        console.log(`${req.method} ${path} ${res.statusCode} ${ms.toFixed(0)}ms`);
+      });
+      next();
+    });
+  }
   app.use(express.json({ limit: "200kb" }));
 
   app.get("/health", async (_req, res) => {
@@ -59,7 +75,10 @@ export function createApp() {
   app.use("/team", teamRouter);
   app.use("/policies", policiesRouter);
   app.use("/notifications", notificationsRouter);
+  app.use("/locations", locationsRouter);
   app.use("/hr", requireHR, hrRouter);
+  app.use("/hr", requireHR, hrExtraRouter);
+  app.use("/offboarding", offboardingRouter);
   app.use("/admin", requireSuperadmin, adminRouter);
 
   app.use(notFoundHandler);

@@ -1,0 +1,100 @@
+// HR admin (design: H01–H08): a desktop layout with a navy sidebar. On phones the sidebar
+// becomes a top bar with scrolling links, so HR can still act from anywhere.
+import type { ReactNode } from "react";
+import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../../lib/api";
+import { useMe } from "../../lib/auth";
+import { Avatar, Icon, type IconName } from "../../components/kit";
+import { LogoMark } from "../../components/Logo";
+import { AddEmployee, EmployeeDetail, Employees, ImportCsv } from "./Employees";
+import { Corrections, LeavePolicy, OffboardingDetail, OffboardingList, OnboardingTracker } from "./Hr";
+import { Locations } from "./Locations";
+
+export function useHrSummary() {
+  return useQuery({
+    queryKey: ["hr-summary"],
+    queryFn: () => api<{ pendingCorrections: number; noManager: number; active: number; offboarding: number; offboarded: number; onboardingOpen: number; lastAdded: string | null }>("/hr/summary"),
+    refetchInterval: 60_000,
+  });
+}
+
+export default function Admin() {
+  const me = useMe();
+  const summary = useHrSummary().data;
+  const links: { to: string; label: string; icon: IconName; n?: number }[] = [
+    { to: "/admin/employees", label: "Employees", icon: "users" },
+    { to: "/admin/onboarding", label: "Onboarding", icon: "user", n: summary?.onboardingOpen },
+    { to: "/admin/corrections", label: "Missed check-outs", icon: "clock", n: summary?.pendingCorrections },
+    { to: "/admin/offboarding", label: "Offboarding", icon: "flag", n: summary?.offboarding },
+    { to: "/admin/leave", label: "Leave policy", icon: "cal" },
+  ];
+  const badge = (n?: number) => (n ? <span className="st lil" style={{ marginLeft: "auto" }}>{n}</span> : null);
+  return (
+    <div className="app">
+      <aside className="side" aria-label="HR admin">
+        <Link to="/admin/employees" className="brand"><LogoMark size={32} light />Venxr <span>People</span></Link>
+        {links.map((l) => (
+          <NavLink key={l.to} to={l.to} className={({ isActive }) => (isActive ? "on" : "")}>
+            <Icon name={l.icon} />{l.label}{badge(l.n)}
+          </NavLink>
+        ))}
+        {me.isSuperadmin && (
+          <>
+            <p className="sec">Super-admin</p>
+            <NavLink to="/admin/locations" className={({ isActive }) => (isActive ? "on" : "")}><Icon name="map" />Locations</NavLink>
+          </>
+        )}
+        <Link to="/" style={{ marginTop: 16 }}><Icon name="back" />Back to app</Link>
+        <div className="who">
+          <Avatar name={me.name} photoUrl={me.photoUrl} size="sm" />
+          <div>
+            <div style={{ fontWeight: 700 }}>{me.name}</div>
+            <div style={{ color: "var(--sky)" }}>{me.isSuperadmin ? "Super-admin" : "HR admin"}</div>
+          </div>
+        </div>
+      </aside>
+      <header className="mtop">
+        <div className="r8 sp">
+          <Link to="/" className="r8" style={{ color: "#fff", textDecoration: "none", font: "700 16px/24px var(--jakarta)" }}><Icon name="back" />HR admin</Link>
+        </div>
+        <nav className="links" aria-label="HR admin">
+          {[...links, ...(me.isSuperadmin ? [{ to: "/admin/locations", label: "Locations", icon: "map" as IconName }] : [])].map((l) => (
+            <NavLink key={l.to} to={l.to} className={({ isActive }) => (isActive ? "on" : "")}>{l.label}{l.n ? ` · ${l.n}` : ""}</NavLink>
+          ))}
+        </nav>
+      </header>
+      <main className="main">
+        <Routes>
+          <Route index element={<Navigate to="employees" replace />} />
+          <Route path="employees" element={<Employees />} />
+          <Route path="employees/new" element={<AddEmployee />} />
+          <Route path="employees/import" element={<ImportCsv />} />
+          <Route path="employees/:id" element={<EmployeeDetail />} />
+          <Route path="onboarding" element={<OnboardingTracker />} />
+          <Route path="corrections" element={<Corrections />} />
+          <Route path="offboarding" element={<OffboardingList />} />
+          <Route path="offboarding/:id" element={<OffboardingDetail />} />
+          <Route path="leave" element={<LeavePolicy />} />
+          {me.isSuperadmin && <Route path="locations" element={<Locations />} />}
+          <Route path="*" element={<Navigate to="employees" replace />} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
+export function Head({ crumb, title, sub, actions }: { crumb?: ReactNode; title: string; sub?: ReactNode; actions?: ReactNode }) {
+  return (
+    <>
+      {crumb && <p className="crumb">{crumb}</p>}
+      <div className="head">
+        <div className="col" style={{ gap: 4 }}>
+          <h1 className="t1">{title}</h1>
+          {sub && <p className="s" style={{ fontSize: 14, lineHeight: "24px" }}>{sub}</p>}
+        </div>
+        {actions && <div className="r8 wrap">{actions}</div>}
+      </div>
+    </>
+  );
+}

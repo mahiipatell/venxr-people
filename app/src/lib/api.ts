@@ -90,10 +90,11 @@ async function parseError(res: Response): Promise<ApiError> {
 
 export async function api<T = any>(
   path: string,
-  options: { method?: string; body?: unknown; form?: FormData; raw?: boolean } = {},
+  options: { method?: string; body?: unknown; form?: FormData; raw?: boolean; idempotencyKey?: string } = {},
 ): Promise<T> {
   const send = () => {
     const headers: Record<string, string> = {};
+    if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
     if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
     if (options.body !== undefined) headers["Content-Type"] = "application/json";
     return fetch(`${API_URL}${path}`, {
@@ -138,4 +139,32 @@ export async function downloadCsv(path: string, filename: string) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** A random key for one user action, so retries of it are recognised by the server. */
+export function newRequestKey(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  }
+}
+
+/**
+ * POST once per tap: the same Idempotency-Key is reused when the connection drops,
+ * so a check-in that reached the server is never made twice. Gives up after 3 tries.
+ */
+export async function postOnce<T = any>(path: string, body: unknown): Promise<T> {
+  const key = newRequestKey();
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await api<T>(path, { body, idempotencyKey: key });
+    } catch (e) {
+      lastError = e;
+      if (!(e instanceof ApiError && (e.status === 0 || e.status >= 502))) throw e;
+      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+    }
+  }
+  throw lastError;
 }

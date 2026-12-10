@@ -8,10 +8,10 @@ import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/700.css";
 import "@fontsource/plus-jakarta-sans/500.css";
 import "@fontsource/plus-jakarta-sans/700.css";
-import "./index.css";
+import "./styles/design.css";
 import App from "./App";
 import { AuthProvider } from "./lib/auth";
-import { ToastProvider } from "./components/ui";
+import { ToastProvider } from "./components/kit";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
 initSentry();

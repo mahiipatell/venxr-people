@@ -1,0 +1,205 @@
+// Locations (design: H08), super-admin only: where people can check in. Drag the pin or use
+// your current position; the dashed circle is the check-in radius.
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { api } from "../../lib/api";
+import { getPosition } from "../../lib/geo";
+import { ErrorText, Field, Icon, Skeleton, Spinner, Status, cx, useToast } from "../../components/kit";
+import { Head } from "./Admin";
+
+interface Loc {
+  id?: string;
+  name: string;
+  type: "office" | "client";
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  radiusM: number;
+  active: boolean;
+}
+const BLANK: Loc = { name: "", type: "office", address: "", lat: 18.5204, lng: 73.8567, radiusM: 100, active: true };
+
+export function Locations() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["admin-locations"], queryFn: () => api<{ locations: Loc[] }>("/admin/locations") });
+  const [sel, setSel] = useState<Loc | null>(null);
+  const list = q.data?.locations ?? [];
+  useEffect(() => {
+    if (!sel && list.length) setSel({ ...list[0]! });
+  }, [list, sel]);
+  const original = sel?.id ? list.find((l) => l.id === sel.id) : null;
+  const dirty = sel && JSON.stringify(sel) !== JSON.stringify(original ?? null);
+
+  const save = useMutation({
+    mutationFn: (l: Loc) => {
+      const body = { name: l.name.trim(), type: l.type, address: l.address.trim(), lat: l.lat, lng: l.lng, radiusM: l.radiusM, active: l.active };
+      return l.id ? api<Loc>(`/admin/locations/${l.id}`, { method: "PATCH", body }) : api<Loc>("/admin/locations", { body });
+    },
+    onSuccess: (saved) => {
+      qc.invalidateQueries({ queryKey: ["admin-locations"] });
+      qc.invalidateQueries({ queryKey: ["today"] });
+      setSel({ ...saved });
+      toast({ text: `${saved.name} saved` });
+    },
+  });
+  const toggle = useMutation({
+    mutationFn: (l: Loc) => api<Loc>(`/admin/locations/${l.id}`, { method: "PATCH", body: { active: !l.active } }),
+    onSuccess: (saved) => {
+      qc.invalidateQueries({ queryKey: ["admin-locations"] });
+      if (sel?.id === saved.id) setSel({ ...saved });
+    },
+  });
+
+  return (
+    <>
+      <Head
+        title="Locations"
+        sub="Where people can check in. Super-admin only."
+        actions={<button className="btn" style={{ width: "auto" }} onClick={() => setSel({ ...BLANK })}><Icon name="plus" />Add location</button>}
+      />
+      {q.isPending ? <Skeleton h={480} /> : q.error ? <ErrorText error={q.error} /> : (
+        <div className="row wrap" style={{ alignItems: "flex-start", gap: 24 }}>
+          <div className="col" style={{ flex: "1 1 280px", maxWidth: 380, gap: 8 }}>
+            {list.map((l) => (
+              <div key={l.id} className="li" style={{ cursor: "pointer", border: sel?.id === l.id ? "2px solid var(--navy)" : undefined, opacity: l.active ? 1 : 0.7 }} onClick={() => setSel({ ...l })}>
+                <span className="ico m"><Icon name={l.type === "office" ? "building" : "pin"} /></span>
+                <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
+                  <span className="p b">{l.name}</span>
+                  <span className="s">{l.type === "office" ? "Office" : "Client site"} · {l.radiusM} m radius</span>
+                  {l.address && <span className="s">{l.address}</span>}
+                </span>
+                {!l.active && <Status tone="gry">Off</Status>}
+                <button className={cx("tog", !l.active && "offt")} aria-label={`${l.name} active`} aria-pressed={l.active} onClick={(e) => { e.stopPropagation(); toggle.mutate(l); }} />
+              </div>
+            ))}
+            {list.length === 0 && <p className="p muted">No locations yet. Add your first office.</p>}
+            <p className="hint"><Icon name="info" size="s" />Turn a site off instead of deleting it. Old attendance keeps its location.</p>
+          </div>
+          {sel && (
+            <section className="panel" style={{ flex: "2 1 420px" }}>
+              <div className="r8 sp">
+                <h2 className="t2">{sel.id ? sel.name || "Location" : "New location"}</h2>
+                <span className="r8 s">Active <button className={cx("tog", !sel.active && "offt")} aria-label="Active" aria-pressed={sel.active} onClick={() => setSel({ ...sel, active: !sel.active })} /></span>
+              </div>
+              <MapPicker loc={sel} onMove={(lat, lng) => setSel((s) => (s ? { ...s, lat, lng } : s))} />
+              <UseHere onFix={(lat, lng) => setSel((s) => (s ? { ...s, lat, lng } : s))} />
+              <div className="f">
+                <div className="r8 sp"><span className="fl">Check-in radius</span><span className="p b">{sel.radiusM} m{sel.radiusM === 100 ? " (default)" : ""}</span></div>
+                <input type="range" min={50} max={500} step={10} value={Math.min(500, Math.max(50, sel.radiusM))} onChange={(e) => setSel({ ...sel, radiusM: Number(e.target.value) })} aria-label="Check-in radius in metres" style={{ width: "100%", accentColor: "var(--navy)" }} />
+                <div className="r8 sp"><span className="s">50 m · stricter</span><span className="s">500 m · looser</span></div>
+              </div>
+              <div className="grid2">
+                <Field label="Name" required htmlFor="ln"><input id="ln" className="in" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} placeholder="Venxr Pune office" /></Field>
+                <div className="f">
+                  <span className="fl">Type</span>
+                  <div className="seg" role="radiogroup" aria-label="Type">
+                    {(["office", "client"] as const).map((t) => <button key={t} role="radio" aria-checked={sel.type === t} className={sel.type === t ? "on" : ""} onClick={() => setSel({ ...sel, type: t })}>{t === "office" ? "Office" : "Client site"}</button>)}
+                  </div>
+                </div>
+              </div>
+              <Field label="Address" htmlFor="la"><input id="la" className="in" value={sel.address} onChange={(e) => setSel({ ...sel, address: e.target.value })} placeholder="Baner Road, Pune" /></Field>
+              <p className="s">{sel.lat?.toFixed(6)}, {sel.lng?.toFixed(6)}</p>
+              <ErrorText error={save.error ?? toggle.error} />
+              <div className="r8" style={{ justifyContent: "flex-end" }}>
+                <button className="btn sec" style={{ width: "auto" }} disabled={!dirty} onClick={() => setSel(original ? { ...original } : list[0] ? { ...list[0] } : null)}>Discard</button>
+                <button className="btn" style={{ width: "auto" }} disabled={!dirty || sel.name.trim().length < 2 || save.isPending} onClick={() => save.mutate(sel)}>{save.isPending ? <Spinner white /> : null}Save location</button>
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
+function UseHere({ onFix }: { onFix: (lat: number, lng: number) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <button
+        className="btn sm sec"
+        style={{ width: "auto", alignSelf: "flex-start" }}
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setErr(null);
+          try {
+            const f = await getPosition();
+            onFix(f.lat, f.lng);
+          } catch (e: any) {
+            setErr(e.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? <Spinner /> : <Icon name="target" size="s" />}Use my current position
+      </button>
+      {err && <p className="errt"><Icon name="warn" size="s" />{err}</p>}
+    </div>
+  );
+}
+
+const pinIcon = L.divIcon({
+  className: "",
+  html: `<svg width="32" height="40" viewBox="0 0 24 30" aria-hidden="true"><path d="M12 29s10-9.5 10-17A10 10 0 0 0 2 12c0 7.5 10 17 10 17z" fill="#050545"/><circle cx="12" cy="12" r="4" fill="#83C2F8"/></svg>`,
+  iconSize: [32, 40],
+  iconAnchor: [16, 40],
+});
+
+function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: number) => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  const map = useRef<L.Map | null>(null);
+  const marker = useRef<L.Marker | null>(null);
+  const circle = useRef<L.Circle | null>(null);
+  const moveRef = useRef(onMove);
+  moveRef.current = onMove;
+  const lat = loc.lat ?? BLANK.lat!;
+  const lng = loc.lng ?? BLANK.lng!;
+
+  useEffect(() => {
+    if (!el.current) return;
+    const m = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([lat, lng], 17);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
+    const mk = L.marker([lat, lng], { draggable: true, icon: pinIcon, keyboard: true, title: "Location pin" }).addTo(m);
+    const c = L.circle([lat, lng], { radius: loc.radiusM, color: "#050545", weight: 2, dashArray: "6 6", fillColor: "#83C2F8", fillOpacity: 0.2 }).addTo(m);
+    mk.on("drag", () => c.setLatLng(mk.getLatLng()));
+    mk.on("dragend", () => {
+      const p = mk.getLatLng();
+      moveRef.current(Number(p.lat.toFixed(6)), Number(p.lng.toFixed(6)));
+    });
+    m.on("click", (e: L.LeafletMouseEvent) => moveRef.current(Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))));
+    map.current = m;
+    marker.current = mk;
+    circle.current = c;
+    return () => {
+      m.remove();
+      map.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    marker.current?.setLatLng([lat, lng]);
+    circle.current?.setLatLng([lat, lng]);
+    circle.current?.setRadius(loc.radiusM);
+    if (map.current && !map.current.getBounds().contains([lat, lng])) map.current.setView([lat, lng], map.current.getZoom());
+  }, [lat, lng, loc.radiusM]);
+
+  // A different location was picked from the list: recentre on it.
+  useEffect(() => {
+    map.current?.setView([lat, lng], 17);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.id]);
+
+  return (
+    <div className="map">
+      <div ref={el} style={{ position: "absolute", inset: 0 }} aria-label="Map. Drag the pin to adjust." role="application" />
+      <span className="chip" style={{ position: "absolute", left: 16, bottom: 16, zIndex: 500, background: "#fff", pointerEvents: "none" }}><Icon name="pin" size="s" />Drag the pin to adjust</span>
+    </div>
+  );
+}

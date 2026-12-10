@@ -1,204 +1,204 @@
-// First login: four short steps. HR's fields are shown locked; the person fills the rest.
-import { useState, type FormEvent } from "react";
+// First-login onboarding in 3 steps (design: E02). Step 1 shows HR's details, locked.
+// Step 2: photo, phone, personal email and gender (gender is required by HR).
+// Step 3: emergency contact. "Save and finish later" keeps what's entered.
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-import { Camera, Lock } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { EMPLOYMENT_LABELS, GENDERS, GENDER_LABELS, type EmploymentType } from "@venxr/shared/src/constants";
-import { shortDate } from "@venxr/shared/src/dates";
 import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { formWithFile, shrinkImage } from "../lib/image";
-import { Avatar, Button, Card, ErrorNote, Field, Input, Select, cx } from "../components/ui";
-import { Logo } from "../components/Logo";
+import { longYearDate } from "../lib/format";
+import { Avatar, Banner, ErrorText, Field, Icon, Spinner, TopBar, cx } from "../components/kit";
+
+const RELATIONS = ["Parent", "Spouse", "Sibling", "Friend", "Other"];
+const TITLES = ["Job details", "About you", "Emergency contact"];
+
+/** "+91 98220 41736" → "98220 41736" for the field next to the fixed +91 box. */
+const localPart = (p: string | null) => (p ?? "").replace(/^\+91\s*/, "");
+const withCode = (p: string) => (p.trim().startsWith("+") ? p.trim() : `+91 ${p.trim()}`);
 
 export default function Onboarding() {
   const me = useMe();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [step, setStep] = useState(1);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [form, setForm] = useState({
-    phone: me.phone ?? "",
-    personalEmail: me.personalEmail ?? "",
-    gender: me.gender ?? "",
-    emergencyName: me.emergencyName ?? "",
-    emergencyRelation: me.emergencyRelation ?? "",
-    emergencyPhone: me.emergencyPhone ?? "",
+  const [step, setStep] = useState(me.onboardingStatus === "invited" ? 1 : me.photoUrl && me.phone && me.gender ? 3 : 2);
+  const [phone, setPhone] = useState(localPart(me.phone));
+  const [personalEmail, setPersonalEmail] = useState(me.personalEmail ?? "");
+  const [gender, setGender] = useState(me.gender ?? "");
+  const [ecName, setEcName] = useState(me.emergencyName ?? "");
+  const [ecRelation, setEcRelation] = useState(me.emergencyRelation ?? "");
+  const [ecPhone, setEcPhone] = useState(localPart(me.emergencyPhone));
+  const [photo, setPhoto] = useState<string | null>(me.photoUrl);
+
+  const save = useMutation({
+    mutationFn: (complete: boolean) =>
+      api("/me", {
+        method: "PATCH",
+        body: {
+          ...(phone.trim() && { phone: withCode(phone) }),
+          personalEmail: personalEmail.trim(),
+          ...(gender && { gender }),
+          ...(ecName.trim().length >= 2 && { emergencyName: ecName.trim() }),
+          ...(ecRelation && { emergencyRelation: ecRelation }),
+          ...(ecPhone.trim() && { emergencyPhone: withCode(ecPhone) }),
+          complete,
+        },
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  async function save(patch: Record<string, unknown>, next: number | "done") {
-    setBusy(true);
-    setError(null);
-    try {
-      await api("/me", { method: "PATCH", body: patch });
-      await qc.invalidateQueries({ queryKey: ["me"] });
-      if (next === "done") navigate("/", { replace: true });
-      else setStep(next);
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function uploadPhoto(file: File | undefined) {
-    if (!file) return;
-    setBusy(true);
-    setError(null);
-    try {
+  const upload = useMutation({
+    mutationFn: async (file: File) => {
       const blob = await shrinkImage(file, 512);
-      await api("/me/photo", { form: formWithFile(blob, "photo.jpg") });
-      await qc.invalidateQueries({ queryKey: ["me"] });
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
+      return api<{ photoUrl: string }>("/me/photo", { form: formWithFile(blob, "photo.jpg") });
+    },
+    onSuccess: (r) => {
+      setPhoto(r.photoUrl);
+      qc.invalidateQueries({ queryKey: ["me"] });
+    },
+  });
+
+  async function next() {
+    await save.mutateAsync(false);
+    setStep((s) => s + 1);
+  }
+  async function later() {
+    await save.mutateAsync(false).catch(() => {});
+    navigate("/", { replace: true });
+  }
+  async function finish() {
+    await save.mutateAsync(true);
+    navigate("/", { replace: true });
   }
 
-  const locked = [
-    ["Name", me.name],
-    ["Work email", me.email],
-    ["Designation", me.designation],
-    ["Department", me.department],
-    ["Reporting manager", me.managerName ?? "Not set yet"],
-    ["Date of joining", shortDate(me.joiningDate) + " " + me.joiningDate.slice(0, 4)],
-    ["Employment type", EMPLOYMENT_LABELS[me.employmentType as EmploymentType] ?? me.employmentType],
-  ];
+  const step2Ready = Boolean(photo && phone.trim().length >= 7 && gender);
+  const step3Ready = ecName.trim().length >= 2 && ecRelation && ecPhone.trim().length >= 7;
+  const missing2 = !photo ? "Add a profile photo to continue" : phone.trim().length < 7 ? "Add your phone number to continue" : !gender ? "Choose your gender to continue" : null;
 
   return (
-    <div className="mx-auto min-h-dvh max-w-md px-4 pb-10">
-      <div className="safe-top flex items-center justify-between pt-6">
-        <Logo />
-        <button className="text-sm font-medium text-navy underline" onClick={() => navigate("/", { replace: true })}>
-          Finish later
-        </button>
-      </div>
-
-      <div className="mt-6">
-        <p className="text-sm text-muted">Step {step} of 4</p>
-        <div className="mt-2 flex gap-2" aria-hidden>
-          {[1, 2, 3, 4].map((s) => (
-            <div key={s} className={cx("h-2 flex-1 rounded-full", s <= step ? "bg-navy" : "bg-lavender")} />
-          ))}
+    <div className="ph">
+      <TopBar title={TITLES[step - 1]} back={step > 1 ? () => setStep((s) => s - 1) : false} bell={false} />
+      <main className="bd">
+        <div className="col" style={{ gap: 8 }}>
+          <div className="r8 sp">
+            <p className="s b" style={{ color: "var(--navy)" }}>Step {step} of 3</p>
+            <p className="s">{TITLES[step - 1]}</p>
+          </div>
+          <div className="prog" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3} aria-label="Onboarding progress">
+            <div style={{ width: `${(step / 3) * 100}%` }} />
+          </div>
         </div>
-      </div>
 
-      {step === 1 && (
-        <section className="mt-6">
-          <h1 className="font-heading text-2xl font-bold text-navy">Welcome, {me.name.split(" ")[0]}</h1>
-          <p className="mt-1 text-sm text-muted">HR has set these details. Check they're right; if not, tell HR.</p>
-          <Card className="mt-4 divide-y divide-lavender p-0">
-            {locked.map(([k, v]) => (
-              <div key={k} className="flex items-center justify-between gap-4 px-4 py-3">
-                <span className="text-sm text-muted">{k}</span>
-                <span className="flex items-center gap-2 text-right text-sm font-medium text-navy">
-                  {v}
-                  <Lock size={14} strokeWidth={2} aria-label="Set by HR" />
-                </span>
-              </div>
-            ))}
-          </Card>
-          <p className="mt-2 flex items-center gap-1 text-xs text-muted">
-            <Lock size={12} /> Set by HR
-          </p>
-          <Button full className="mt-6" onClick={() => setStep(2)}>
-            Looks right
-          </Button>
-        </section>
-      )}
-
-      {step === 2 && (
-        <section className="mt-6">
-          <h1 className="font-heading text-2xl font-bold text-navy">Add your photo</h1>
-          <p className="mt-1 text-sm text-muted">It helps colleagues recognise you in the directory and approvals.</p>
-          <div className="mt-8 flex flex-col items-center">
-            <Avatar name={me.name} url={me.photoUrl} size={128} />
-            <label className="mt-6">
-              <span className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border border-periwinkle bg-white px-6 font-bold text-navy active:bg-lavender">
-                <Camera size={20} strokeWidth={2} /> {me.photoUrl ? "Change photo" : "Choose photo"}
-              </span>
-              <input type="file" accept="image/*" className="sr-only" onChange={(e) => uploadPhoto(e.target.files?.[0])} />
-            </label>
-          </div>
-          <div className="mt-6">
-            <ErrorNote error={error} />
-          </div>
-          <Button full className="mt-6" loading={busy} disabled={!me.photoUrl} onClick={() => setStep(3)}>
-            Next
-          </Button>
-        </section>
-      )}
-
-      {step === 3 && (
-        <form
-          className="mt-6 space-y-5"
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            save({ phone: form.phone, personalEmail: form.personalEmail, gender: form.gender || undefined }, 4);
-          }}
-        >
-          <h1 className="font-heading text-2xl font-bold text-navy">About you</h1>
-          <Field label="Phone number">
-            <Input type="tel" inputMode="tel" autoComplete="tel" required placeholder="+91 98765 43210" value={form.phone} onChange={set("phone")} />
-          </Field>
-          <Field label="Personal email (optional)">
-            <Input type="email" inputMode="email" placeholder="you@gmail.com" value={form.personalEmail} onChange={set("personalEmail")} />
-          </Field>
-          <Field label="Gender" hint="Only you and HR can see this.">
-            <Select required value={form.gender} onChange={set("gender")}>
-              <option value="" disabled>
-                Choose
-              </option>
-              {GENDERS.map((g) => (
-                <option key={g} value={g}>
-                  {GENDER_LABELS[g]}
-                </option>
+        {step === 1 && (
+          <>
+            <div className="r8 sp">
+              <p className="p muted">Welcome, {me.name.split(" ")[0]}. If something is wrong, tell HR.</p>
+              <span className="st gry"><Icon name="lock" size="s" />Set by HR</span>
+            </div>
+            <section className="card" style={{ gap: 0, padding: "0 16px" }} aria-label="Set by HR, read only">
+              {[
+                ["Work email", me.email],
+                ["Employee ID", me.employeeCode],
+                ["Designation", me.designation],
+                ["Department", me.department],
+                ["Reporting manager", me.managerName ?? "Not set yet"],
+                ["Date of joining", longYearDate(me.joiningDate)],
+                ["Employment type", EMPLOYMENT_LABELS[me.employmentType as EmploymentType] ?? me.employmentType],
+              ].map(([label, value], i, all) => (
+                <div key={label} className="row sp" style={{ minHeight: 56, borderBottom: i < all.length - 1 ? "1px solid var(--lavender)" : 0 }}>
+                  <div className="col" style={{ gap: 0, minWidth: 0 }}>
+                    <p className="s">{label}</p>
+                    <p className="p" style={{ overflowWrap: "anywhere" }}>{value}</p>
+                  </div>
+                  <Icon name="lock" size="s" />
+                </div>
               ))}
-            </Select>
-          </Field>
-          <ErrorNote error={error} />
-          <Button full loading={busy} type="submit">
-            Next
-          </Button>
-        </form>
-      )}
+            </section>
+          </>
+        )}
 
-      {step === 4 && (
-        <form
-          className="mt-6 space-y-5"
-          onSubmit={(e: FormEvent) => {
-            e.preventDefault();
-            save({ emergencyName: form.emergencyName, emergencyRelation: form.emergencyRelation, emergencyPhone: form.emergencyPhone, complete: true }, "done");
-          }}
-        >
-          <h1 className="font-heading text-2xl font-bold text-navy">Emergency contact</h1>
-          <p className="text-sm text-muted">Who should HR call in an emergency?</p>
-          <Field label="Name">
-            <Input required placeholder="Asha Patel" value={form.emergencyName} onChange={set("emergencyName")} />
-          </Field>
-          <Field label="Relation">
-            <Input required placeholder="Mother" value={form.emergencyRelation} onChange={set("emergencyRelation")} />
-          </Field>
-          <Field label="Phone number">
-            <Input type="tel" inputMode="tel" required placeholder="+91 98765 43210" value={form.emergencyPhone} onChange={set("emergencyPhone")} />
-          </Field>
-          <ErrorNote error={error} />
-          <Button
-            full
-            loading={busy}
-            type="submit"
-            disabled={!form.emergencyName || !form.emergencyRelation || !form.emergencyPhone}
-          >
-            Finish
-          </Button>
-          <button type="button" className="w-full text-center text-sm font-medium text-navy underline" onClick={() => setStep(3)}>
-            Back
-          </button>
-        </form>
-      )}
+        {step === 2 && (
+          <>
+            <div className="row">
+              <label style={{ cursor: "pointer", borderRadius: 999, boxShadow: photo ? undefined : "inset 0 0 0 2px var(--navy)" }} className="av lg">
+                {photo ? <Avatar name={me.name} photoUrl={photo} size="lg" /> : <Icon name="camera" />}
+                <input type="file" accept="image/*" className="sr" onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} />
+              </label>
+              <div className="col" style={{ gap: 8 }}>
+                <p className="t3">Profile photo <span className="req" aria-hidden="true">*</span></p>
+                <label className="btn sec sm" style={{ cursor: "pointer" }}>
+                  {upload.isPending ? <Spinner /> : <Icon name="upload" size="s" />}
+                  {photo ? "Change photo" : "Upload photo"}
+                  <input type="file" accept="image/*" className="sr" onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} />
+                </label>
+              </div>
+            </div>
+            <ErrorText error={upload.error} />
+            <Field label="Phone" required htmlFor="ph">
+              <div className="row" style={{ gap: 8 }}>
+                <span className="in" style={{ width: 88, flex: "none", cursor: "default" }}>+91</span>
+                <input className="in" id="ph" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" autoComplete="tel-national" placeholder="98220 41736" />
+              </div>
+            </Field>
+            <Field label="Personal email (optional)" htmlFor="em">
+              <input className="in" id="em" value={personalEmail} onChange={(e) => setPersonalEmail(e.target.value)} placeholder="name@example.com" inputMode="email" />
+            </Field>
+            <div className="f">
+              <p className="fl" id="gl">Gender <span className="req" aria-hidden="true">*</span></p>
+              <div className="r8 wrap" role="radiogroup" aria-labelledby="gl">
+                {GENDERS.map((g) => (
+                  <button key={g} type="button" role="radio" aria-checked={gender === g} className={cx("chip", gender === g && "sel")} onClick={() => setGender(g)}>
+                    {GENDER_LABELS[g]}
+                  </button>
+                ))}
+              </div>
+              <p className="hint">Only you and HR can see this.</p>
+            </div>
+            <p className="s"><span className="req">*</span> Required</p>
+          </>
+        )}
+
+        {step === 3 && (
+          <>
+            <p className="p muted">Who should we call if something happens at work?</p>
+            <Field label="Full name" required htmlFor="cn">
+              <input className="in" id="cn" value={ecName} onChange={(e) => setEcName(e.target.value)} autoComplete="off" />
+            </Field>
+            <div className="f">
+              <p className="fl" id="rl">Relation <span className="req" aria-hidden="true">*</span></p>
+              <div className="r8 wrap" role="radiogroup" aria-labelledby="rl">
+                {RELATIONS.map((r) => (
+                  <button key={r} type="button" role="radio" aria-checked={ecRelation === r} className={cx("chip", ecRelation === r && "sel")} onClick={() => setEcRelation(r)}>
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Field label="Phone" required htmlFor="cp">
+              <div className="row" style={{ gap: 8 }}>
+                <span className="in" style={{ width: 88, flex: "none", cursor: "default" }}>+91</span>
+                <input className="in" id="cp" value={ecPhone} onChange={(e) => setEcPhone(e.target.value)} inputMode="tel" />
+              </div>
+            </Field>
+            {step3Ready && (
+              <Banner tone="ok"><p className="p">All set. You can edit these later in Profile.</p></Banner>
+            )}
+          </>
+        )}
+        <ErrorText error={save.error} />
+      </main>
+      <div className="foot" style={{ alignItems: "center" }}>
+        {step === 1 && <button className="btn busy" onClick={next} disabled={save.isPending}>{save.isPending && <Spinner white />}Next: About you</button>}
+        {step === 2 && (
+          <>
+            {missing2 && <p className="hint"><Icon name="info" size="s" />{missing2}</p>}
+            <button className="btn busy" onClick={next} disabled={!step2Ready || save.isPending}>{save.isPending && <Spinner white />}Next: Emergency contact</button>
+          </>
+        )}
+        {step === 3 && <button className="btn busy" onClick={finish} disabled={!step3Ready || save.isPending}>{save.isPending && <Spinner white />}Finish setup</button>}
+        <button className="lnk" onClick={later}>Save and finish later</button>
+      </div>
     </div>
   );
 }

@@ -1,35 +1,20 @@
-// Home: the check-in button and the live counter come first. One tap to check in.
+// Home (design: E03, E04, E05). The check-in ring comes first: one tap to check in.
+// Location is read only at the tap; the server decides whether it's inside the geofence.
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CalendarPlus, ChevronRight, FileText, HeartPulse, House, MapPin, ShieldCheck, Briefcase } from "lucide-react";
 import { distanceMeters } from "@venxr/shared/src/geo";
-import { api, ApiError } from "../lib/api";
+import { WFH_PER_MONTH, WH_WFH_PER_MONTH } from "@venxr/shared/src/constants";
+import { api, ApiError, postOnce } from "../lib/api";
 import { useMe } from "../lib/auth";
-import { GeoError, getPosition, locationHelp } from "../lib/geo";
-import { greeting, hhmm, hoursMinutes, longDate, shortDate, time } from "../lib/format";
-import { Page } from "../components/Layout";
-import { Button, Card, Chip, ErrorNote, Field, Input, Sheet, Skeleton, StatusChip, Textarea, cx, useToast } from "../components/ui";
+import { getPosition, GeoError } from "../lib/geo";
+import { clock, dayTitle, greeting, hhmm, hoursMinutes, shortDate } from "../lib/format";
+import { Avatar, Banner, Icon, Skeleton, Sheet, Spinner, TopBar, useToast, cx } from "../components/kit";
+import { LocationConsent } from "./Login";
 
-interface Location {
-  id: string;
-  name: string;
-  type: "office" | "client";
-  lat: number;
-  lng: number;
-  radiusM: number;
-}
-interface Session {
-  id: string;
-  workDate: string;
-  mode: "office" | "client" | "wfh" | "on_duty";
-  locationName: string | null;
-  inAt: string;
-  outAt: string | null;
-  status: string;
-  minutes: number;
-}
-interface Today {
+interface Location { id: string; name: string; type: "office" | "client"; lat: number; lng: number; radiusM: number }
+interface Session { id: string; workDate: string; mode: string; locationName: string | null; inAt: string; outAt: string | null; status: string; minutes: number }
+export interface Today {
   today: string;
   serverTime: string;
   sessions: Session[];
@@ -40,30 +25,57 @@ interface Today {
   approvedDay: "wfh" | "on_duty" | null;
   leaveToday: { half: string; typeName: string } | null;
   missedCheckouts: { id: string; workDate: string; inAt: string; correctionStatus: string | null }[];
+  holiday: string | null;
+}
+type Choice = { kind: "auto" } | { kind: "location"; id: string } | { kind: "wfh" } | { kind: "on_duty" };
+type Problem = null | { kind: "outside"; message: string } | { kind: "weak"; message: string } | { kind: "denied" } | { kind: "other"; message: string };
+
+const SHIFT_MINUTES = 9 * 60;
+
+/** The check-in ring: a dashed outline around a white disc, or a green progress ring while working. */
+function Ring({ size, progress, load, children }: { size: "big" | "mid"; progress?: number; load?: boolean; children: React.ReactNode }) {
+  const style = progress !== undefined ? { background: `conic-gradient(var(--green) ${Math.round(progress * 100)}%, var(--wash) 0)` } : undefined;
+  return (
+    <div className={cx("ring", size, progress !== undefined && "on", load && "load")} style={style}>
+      <div className="disc">{children}</div>
+    </div>
+  );
 }
 
-type Choice = { kind: "auto" } | { kind: "location"; id: string } | { kind: "wfh" } | { kind: "on_duty" };
+const MODE_LABEL: Record<string, string> = { office: "", client: "", wfh: "Work from home", on_duty: "On duty" };
 
 export default function Home() {
   const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
-  const navigate = useNavigate();
-  const today = useQuery({ queryKey: ["today"], queryFn: () => api<Today>("/attendance/today"), refetchInterval: 60_000 });
   const [choice, setChoice] = useState<Choice>({ kind: "auto" });
-  const [picking, setPicking] = useState(false);
+  const [picker, setPicker] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
-  const [problem, setProblem] = useState<{ title: string; body?: string; steps?: string[]; wfhLink?: boolean } | null>(null);
-  const [correction, setCorrection] = useState<Today["missedCheckouts"][number] | null>(null);
+  const [problem, setProblem] = useState<Problem>(null);
+  const [anyway, setAnyway] = useState(false);
 
+  const today = useQuery({ queryKey: ["today"], queryFn: () => api<Today>("/attendance/today"), refetchInterval: 60_000 });
+  const overview = useQuery({ queryKey: ["leave-overview"], queryFn: () => api<any>("/leave/overview") });
+  const daysMine = useQuery({ queryKey: ["days-mine"], queryFn: () => api<any>("/days/mine") });
+  const tasks = useQuery({ queryKey: ["offboarding-tasks"], queryFn: () => api<{ tasks: any[] }>("/offboarding/tasks"), staleTime: 60_000 });
   const data = today.data;
-  const offset = useMemo(() => (data ? new Date(data.serverTime).getTime() - Date.now() : 0), [data]);
 
-  // Default the choice to the approved WFH / On duty day, if there is one.
+  // Default the picker to an approved WFH / On duty day.
   useEffect(() => {
     if (data?.approvedDay && choice.kind === "auto") setChoice({ kind: data.approvedDay });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data?.approvedDay]);
+
+  // Live counter: ticks on the phone from the server's check-in time, no polling.
+  const offset = useMemo(() => (data ? new Date(data.serverTime).getTime() - Date.now() : 0), [data]);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!data?.open) return;
+    const t = setInterval(() => tick((n) => n + 1), 15_000);
+    return () => clearInterval(t);
+  }, [data?.open]);
+  const openMinutes = data?.open ? Math.max(0, Math.floor((Date.now() + offset - new Date(data.open.inAt).getTime()) / 60_000)) : 0;
+  const workedToday = (data?.closedMinutes ?? 0) + (data?.open && data.open.workDate === data.today ? openMinutes : 0);
 
   const checkIn = useMutation({
     mutationFn: async () => {
@@ -73,53 +85,51 @@ export default function Home() {
       if (choice.kind === "wfh" || choice.kind === "on_duty") body.mode = choice.kind;
       else if (choice.kind === "location") body = { ...body, mode: "office", locationId: choice.id };
       else {
-        // Auto: the nearest location you're inside; otherwise your approved day; otherwise the nearest office.
-        const sorted = [...(data?.locations ?? [])]
-          .map((l) => ({ ...l, d: distanceMeters(fix.lat, fix.lng, l.lat, l.lng) }))
-          .sort((a, b) => a.d - b.d);
+        // Auto: the location you're inside; else your approved day; else the nearest office.
+        const sorted = [...(data?.locations ?? [])].map((l) => ({ ...l, d: distanceMeters(fix.lat, fix.lng, l.lat, l.lng) })).sort((a, b) => a.d - b.d);
         const inside = sorted.find((l) => l.d <= l.radiusM);
         if (inside) body = { ...body, mode: "office", locationId: inside.id };
         else if (data?.approvedDay) body.mode = data.approvedDay;
         else body = { ...body, mode: "office", locationId: sorted[0]?.id };
       }
-      return api<Session>("/attendance/check-in", { body });
+      return postOnce<Session>("/attendance/check-in", body);
     },
     onSuccess: (s) => {
-      toast(`Checked in at ${time(s.inAt)}`);
+      toast({ text: `Checked in at ${clock(s.inAt)}` });
       qc.invalidateQueries({ queryKey: ["today"] });
     },
-    onError: (e) => showProblem(e),
+    onError: (e) => {
+      if (e instanceof GeoError) setProblem(e.kind === "denied" ? { kind: "denied" } : { kind: "other", message: e.message });
+      else if (e instanceof ApiError && e.code === "OUTSIDE") setProblem({ kind: "outside", message: e.message });
+      else if (e instanceof ApiError && e.code === "WEAK_GPS") setProblem({ kind: "weak", message: `Accuracy ±${Math.round(e.details?.accuracy ?? 0)} m, needs 100 m or better.` });
+      else if (e instanceof ApiError && e.code === "ALREADY_IN") toast({ text: e.message, tone: "info" });
+      else setProblem({ kind: "other", message: e instanceof Error ? e.message : "Try again." });
+      qc.invalidateQueries({ queryKey: ["today"] });
+    },
   });
 
   const checkOut = useMutation({
     mutationFn: async () => {
       // Location at check-out is recorded if available, but never blocks checking out.
       const fix = await getPosition().catch(() => null);
-      return api<Session>("/attendance/check-out", { body: fix ? { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy } : {} });
+      return postOnce<Session>("/attendance/check-out", fix ? { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy } : {});
     },
     onSuccess: (s) => {
-      toast(`Checked out. ${hoursMinutes(s.minutes)} this session.`);
+      toast({ text: `Checked out. ${hoursMinutes(s.minutes)} this session.` });
       qc.invalidateQueries({ queryKey: ["today"] });
     },
-    onError: (e) => showProblem(e),
+    onError: (e) => toast({ text: e instanceof Error ? e.message : "Couldn't check out. Try again.", tone: "info" }),
   });
 
-  function showProblem(e: unknown) {
-    if (e instanceof GeoError) {
-      setProblem(
-        e.kind === "denied"
-          ? { title: "Location is turned off", body: "Check-in needs your location once, at the moment you tap.", steps: locationHelp() }
-          : { title: "Couldn't get your location", body: e.message },
-      );
-    } else if (e instanceof ApiError && e.code === "OUTSIDE") {
-      setProblem({ title: "You're outside the office", body: e.message, wfhLink: !data?.approvedDay });
-    } else if (e instanceof ApiError && e.code === "WEAK_GPS") {
-      setProblem({ title: "Weak GPS signal", body: "Step near a window or outside, wait a few seconds, and try again." });
-    } else {
-      setProblem({ title: "Couldn't check in", body: e instanceof Error ? e.message : "Try again." });
-    }
-    qc.invalidateQueries({ queryKey: ["today"] });
-  }
+  const consent = useMutation({
+    mutationFn: () => api("/me/consent", { body: {} }),
+    onSuccess: () => {
+      setConsentOpen(false);
+      qc.invalidateQueries({ queryKey: ["today"] });
+      qc.invalidateQueries({ queryKey: ["me"] });
+      checkIn.mutate();
+    },
+  });
 
   function onCheckIn() {
     if (!data) return;
@@ -127,279 +137,283 @@ export default function Home() {
     else checkIn.mutate();
   }
 
+  // What the location chip says before the tap.
+  const offices = (data?.locations ?? []).filter((l) => l.type === "office");
+  const clients = (data?.locations ?? []).filter((l) => l.type === "client");
+  const chipLabel =
+    choice.kind === "wfh" ? "Work from home" : choice.kind === "on_duty" ? "On duty" : choice.kind === "location" ? data?.locations.find((l) => l.id === choice.id)?.name ?? "Pick a location" : offices[0]?.name ?? clients[0]?.name ?? "Your location";
+  const chipIcon = choice.kind === "wfh" ? "home" : choice.kind === "on_duty" ? "briefcase" : "pin";
+
   const firstName = me.name.split(" ")[0];
+  const offline = today.isError && today.error instanceof ApiError && today.error.status === 0;
+  const lastSynced = today.dataUpdatedAt ? clock(new Date(today.dataUpdatedAt)) : null;
+  const isWeekend = data ? [0, 6].includes(new Date(`${data.today}T00:00:00Z`).getUTCDay()) : false;
+  const dayOff = data && (data.holiday || isWeekend) && !data.open && !anyway;
+  const onFullLeave = data?.leaveToday && data.leaveToday.half === "none";
+  const missedToReport = (data?.missedCheckouts ?? []).filter((m) => !m.correctionStatus || m.correctionStatus === "rejected");
+  const stepsDone = me.onboardingStatus === "invited" ? 1 : me.photoUrl && me.phone && me.gender ? 3 : 2;
 
   return (
-    <Page title={`${greeting()}, ${firstName}`}>
-      {me.onboardingStatus !== "complete" && (
-        <Link to="/onboarding" className="mb-4 flex items-center gap-3 rounded-2xl bg-lilac/60 p-4 text-navy">
-          <ShieldCheck size={22} strokeWidth={2} />
-          <span className="flex-1 text-sm font-medium">Finish setting up your profile</span>
-          <ChevronRight size={20} />
-        </Link>
-      )}
-
-      {data?.missedCheckouts
-        .filter((m) => !m.correctionStatus || m.correctionStatus === "rejected")
-        .map((m) => (
-          <button key={m.id} onClick={() => setCorrection(m)} className="mb-4 flex w-full items-center gap-3 rounded-2xl bg-coral/25 p-4 text-left text-navy">
-            <AlertTriangle size={22} strokeWidth={2} />
-            <span className="flex-1 text-sm">
-              <span className="font-bold">You didn't check out on {shortDate(m.workDate)}.</span> Tell HR your check-out time.
-            </span>
-            <ChevronRight size={20} />
-          </button>
+    <>
+      <TopBar
+        lead={<Link to="/profile" aria-label="Your profile" style={{ textDecoration: "none" }}><Avatar name={me.name} photoUrl={me.photoUrl} tint="l2" /></Link>}
+        hi={data ? dayTitle(data.today) : greeting()}
+        title={`Hey ${firstName}`}
+      />
+      <main className="bd pb">
+        {offline && (
+          <Banner tone="bad" icon="wifi" role="alert">
+            <p className="p"><span className="b">No connection. Try again.</span> Check-in needs internet. Connect to Wi-Fi or mobile data.</p>
+            <button className="btn sm sec" style={{ alignSelf: "flex-start" }} onClick={() => today.refetch()}><Icon name="retry" size="s" />Try again</button>
+          </Banner>
+        )}
+        {me.onboardingStatus !== "complete" && (
+          <Banner tone="info" icon="user" center>
+            <p className="p"><span className="b">Finish your profile.</span> You stopped at step {stepsDone} of 3.</p>
+            <Link to="/onboarding" className="btn sm" style={{ alignSelf: "flex-start" }}>Continue setup</Link>
+          </Banner>
+        )}
+        {missedToReport.map((m) => (
+          <Banner key={m.id} tone="warn" center>
+            <p className="p"><span className="b">You didn't check out on {shortDate(m.workDate)}.</span> Tell HR your check-out time.</p>
+            <Link to={`/missed/${m.id}`} state={m} className="btn sm" style={{ alignSelf: "flex-start" }}>Add check-out time</Link>
+          </Banner>
         ))}
+        {(tasks.data?.tasks ?? []).length > 0 && (
+          <Banner tone="info" icon="flag" center>
+            <p className="p"><span className="b">Clearance needed.</span> {tasks.data!.tasks.map((t) => t.name).join(", ")} {tasks.data!.tasks.length === 1 ? "is" : "are"} leaving.</p>
+            <Link to="/approvals" className="btn sm sec" style={{ alignSelf: "flex-start" }}>Review</Link>
+          </Banner>
+        )}
 
-      {!data ? (
-        <Skeleton className="h-64" />
-      ) : (
-        <CheckInCard
-          data={data}
-          offset={offset}
-          choice={choice}
-          onPick={() => setPicking(true)}
-          onCheckIn={onCheckIn}
-          onCheckOut={() => checkOut.mutate()}
-          busy={checkIn.isPending || checkOut.isPending}
-        />
-      )}
-      {today.error && <div className="mt-3"><ErrorNote error={today.error} /></div>}
-
-      {problem && (
-        <div className="mt-3 rounded-2xl border border-coral bg-white p-4" role="alert">
-          <p className="font-bold text-navy">{problem.title}</p>
-          {problem.body && <p className="mt-1 text-sm text-graphite">{problem.body}</p>}
-          {problem.steps && (
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-graphite">
-              {problem.steps.map((s) => (
-                <li key={s}>{s}</li>
+        {today.isPending ? (
+          <HomeSkeleton />
+        ) : problem?.kind === "denied" ? (
+          <section className="card" role="alert">
+            <span className="ico bad"><Icon name="pin" /></span>
+            <div className="col" style={{ gap: 8 }}>
+              <h2 className="t2">Location is blocked</h2>
+              <p className="p muted">We can't check you in without it. Turn it on in 3 steps:</p>
+            </div>
+            <ol style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 16 }}>
+              {locationSteps().map((s, i) => (
+                <li key={i} className="row" style={{ alignItems: "flex-start" }}>
+                  <span className="av sm" style={{ fontSize: 14 }}>{i + 1}</span>
+                  <p className="p" style={{ paddingTop: 4 }}>{s}</p>
+                </li>
               ))}
             </ol>
-          )}
-          {problem.wfhLink && (
-            <Button variant="secondary" size="sm" className="mt-3" onClick={() => navigate("/requests?new=wfh")}>
-              Request WFH
-            </Button>
-          )}
-        </div>
-      )}
-
-      {data && data.sessions.length > 0 && (
-        <Card className="mt-4">
-          <p className="mb-2 text-sm font-medium text-navy">Today</p>
-          <ul className="space-y-2">
-            {data.sessions.map((s) => (
-              <li key={s.id} className="flex items-center justify-between text-sm">
-                <span className="text-graphite">
-                  {time(s.inAt)} – {s.outAt ? time(s.outAt) : "now"} · {modeLabel(s)}
-                </span>
-                <span className="font-medium text-navy">{s.status === "open" ? <StatusChip status="open" /> : hoursMinutes(s.minutes)}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <h2 className="mb-2 mt-6 font-heading text-base font-medium text-navy">Quick actions</h2>
-      <div className="grid grid-cols-2 gap-3">
-        <QuickAction to="/requests?new=leave" icon={<CalendarPlus size={22} strokeWidth={2} />} label="Apply for leave" />
-        <QuickAction to="/requests?new=wfh" icon={<House size={22} strokeWidth={2} />} label="Request WFH" />
-        {me.gender === "female" && <QuickAction to="/requests?new=wh_wfh" icon={<HeartPulse size={22} strokeWidth={2} />} label="Women's health day" />}
-        <QuickAction to="/requests?new=on_duty" icon={<Briefcase size={22} strokeWidth={2} />} label="On duty" />
-        <QuickAction to="/policies" icon={<FileText size={22} strokeWidth={2} />} label="Policies" />
-      </div>
-
-      <Sheet open={picking} onClose={() => setPicking(false)} title="Where are you working?">
-        <div className="space-y-2">
-          <PickRow active={choice.kind === "auto"} label="Nearest office (automatic)" sub="Picked from your location when you tap Check in" onClick={() => { setChoice({ kind: "auto" }); setPicking(false); }} />
-          {data?.locations.map((l) => (
-            <PickRow
-              key={l.id}
-              active={choice.kind === "location" && choice.id === l.id}
-              label={l.name}
-              sub={l.type === "client" ? "Client site" : "Office"}
-              onClick={() => { setChoice({ kind: "location", id: l.id }); setPicking(false); }}
-            />
-          ))}
-          {data?.approvedDay === "wfh" && <PickRow active={choice.kind === "wfh"} label="Work from home" sub="Approved for today" onClick={() => { setChoice({ kind: "wfh" }); setPicking(false); }} />}
-          {data?.approvedDay === "on_duty" && <PickRow active={choice.kind === "on_duty"} label="On duty" sub="Approved for today" onClick={() => { setChoice({ kind: "on_duty" }); setPicking(false); }} />}
-          {!data?.approvedDay && <p className="px-1 pt-2 text-xs text-muted">Work from home appears here on days your WFH is approved.</p>}
-        </div>
-      </Sheet>
-
-      <Sheet open={consentOpen} onClose={() => setConsentOpen(false)} title="Allow location">
-        <div className="space-y-4 text-sm text-graphite">
-          <div className="flex justify-center py-2 text-navy">
-            <MapPin size={40} strokeWidth={1.75} />
-          </div>
-          <p>
-            <b>We read your location only when you tap Check in or Check out. Never in the background.</b>
-          </p>
-          <ul className="list-disc space-y-1 pl-5">
-            <li>It confirms you're at the office or a client site.</li>
-            <li>We store the position and its accuracy at those two moments only.</li>
-            <li>Only you, your managers and HR can see it.</li>
-          </ul>
-          <Link to="/policies/location-privacy" className="inline-block font-medium text-navy underline">
-            Read the location privacy notice
-          </Link>
-          <Button
-            full
-            onClick={async () => {
-              await api("/me/consent", { body: { kind: "location" } });
-              setConsentOpen(false);
-              await qc.invalidateQueries({ queryKey: ["today"] });
-              checkIn.mutate();
-            }}
-          >
-            Allow and check in
-          </Button>
-          <Button full variant="ghost" onClick={() => setConsentOpen(false)}>
-            Not now
-          </Button>
-        </div>
-      </Sheet>
-
-      <CorrectionSheet item={correction} onClose={() => setCorrection(null)} />
-    </Page>
-  );
-}
-
-function modeLabel(s: Session): string {
-  if (s.mode === "wfh") return "WFH";
-  if (s.mode === "on_duty") return "On duty";
-  return s.locationName ?? "Office";
-}
-
-function CheckInCard(props: {
-  data: Today;
-  offset: number;
-  choice: Choice;
-  onPick: () => void;
-  onCheckIn: () => void;
-  onCheckOut: () => void;
-  busy: boolean;
-}) {
-  const { data, offset, choice } = props;
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => tick((n) => n + 1), 15_000);
-    return () => clearInterval(t);
-  }, []);
-
-  const open = data.open;
-  const live = open ? Math.floor((Date.now() + offset - new Date(open.inAt).getTime()) / 60_000) : 0;
-  const total = data.closedMinutes + (open && open.workDate === data.today ? live : 0);
-  const fullLeave = data.leaveToday && data.leaveToday.half === "none";
-
-  const choiceLabel =
-    choice.kind === "auto"
-      ? "Nearest office (automatic)"
-      : choice.kind === "wfh"
-        ? "Work from home"
-        : choice.kind === "on_duty"
-          ? "On duty"
-          : data.locations.find((l) => l.id === choice.id)?.name ?? "Office";
-
-  let chip: { text: string; tone: "emerald" | "lavender" | "amber" | "sky" };
-  if (open) chip = { text: "Checked in", tone: "emerald" };
-  else if (fullLeave) chip = { text: "On leave today", tone: "amber" };
-  else if (data.approvedDay === "wfh") chip = { text: "WFH today", tone: "sky" };
-  else if (data.approvedDay === "on_duty") chip = { text: "On duty today", tone: "sky" };
-  else chip = { text: data.sessions.length ? "Checked out" : "Not checked in", tone: "lavender" };
-
-  return (
-    <div className="rounded-3xl bg-navy p-5 text-white">
-      <div className="flex items-center justify-between">
-        <Chip tone={chip.tone}>{chip.text}</Chip>
-        <span className="text-xs text-sky">{longDate(data.today)}</span>
-      </div>
-      <p className="mt-5 text-xs uppercase tracking-wide text-sky">Worked today</p>
-      <p className="font-heading text-[56px] font-bold leading-none text-sky" aria-live="polite" aria-label={`${hoursMinutes(total)} worked today`}>
-        {hhmm(total)}
-      </p>
-      <p className="mt-2 min-h-5 text-sm text-white">
-        {open ? `Since ${time(open.inAt)} · ${modeLabel(open)}` : fullLeave ? `${data.leaveToday!.typeName} leave` : " "}
-      </p>
-
-      {!open && !fullLeave && (
-        <button onClick={props.onPick} className="mt-4 flex w-full items-center gap-2 rounded-xl bg-white/10 px-3 py-2 text-left text-sm">
-          <MapPin size={18} strokeWidth={2} className="text-sky" />
-          <span className="flex-1 truncate">{choiceLabel}</span>
-          <span className="font-bold text-sky underline">Change</span>
-        </button>
-      )}
-
-      <div className="mt-4">
-        {open ? (
-          <Button variant="light" full size="lg" loading={props.busy} onClick={props.onCheckOut}>
-            Check out
-          </Button>
+            <button className="btn" onClick={() => { setProblem(null); onCheckIn(); }}><Icon name="retry" />Try again</button>
+            <Link to="/wfh" className="btn sec">Request WFH instead</Link>
+          </section>
         ) : (
-          <Button variant="light" full size="lg" loading={props.busy} onClick={props.onCheckIn} disabled={Boolean(fullLeave) || data.locations.length === 0 && !data.approvedDay}>
-            Check in
-          </Button>
+          <section className="card" aria-label="Today's attendance" style={{ padding: "24px 16px 16px" }}>
+            {checkIn.isPending ? (
+              <Ring size="mid" load>
+                <span className="spin" style={{ width: 40, height: 40 }} />
+                <p className="t2" style={{ fontSize: 16 }}>Finding you</p>
+                <p className="s">Takes a few seconds</p>
+              </Ring>
+            ) : data?.open ? (
+              <>
+                <Ring size="big" progress={Math.min(1, workedToday / SHIFT_MINUTES)}>
+                  <span className="st ok">Working</span>
+                  <p className="t0" aria-label={`${Math.floor(workedToday / 60)} hours ${workedToday % 60} minutes`}>{hhmm(workedToday)}</p>
+                  <p className="s">of 9h shift</p>
+                </Ring>
+                <p className="r8" style={{ margin: 0, alignSelf: "center", font: "500 14px/24px var(--poppins)", color: "var(--green-ink)", textAlign: "center" }}>
+                  <Icon name="check" size="s" />
+                  Checked in at {clock(data.open.inAt)} · {data.open.locationName?.replace(/ office$/, "") ?? MODE_LABEL[data.open.mode]}
+                </p>
+              </>
+            ) : offline ? (
+              <Ring size="mid">
+                <span className="sq"><Icon name="clock" /></span>
+                <p className="t2" style={{ fontSize: 16 }}>Status unknown</p>
+                {lastSynced && <p className="s">Last synced {lastSynced}</p>}
+              </Ring>
+            ) : dayOff ? (
+              <>
+                <Ring size="big">
+                  <span className="sq wait"><Icon name="sun" /></span>
+                  <p className="t2" style={{ fontSize: 18 }}>{data!.holiday ?? "Weekly off"}</p>
+                  <p className="s">No check-in<br />needed today</p>
+                </Ring>
+                <button className="lnk" style={{ alignSelf: "center" }} onClick={() => setAnyway(true)}>Working today? Check in anyway</button>
+              </>
+            ) : onFullLeave ? (
+              <Ring size="big">
+                <span className="sq lil"><Icon name="cal" /></span>
+                <p className="t2" style={{ fontSize: 18 }}>On leave</p>
+                <p className="s">{data!.leaveToday!.typeName} leave<br />today</p>
+              </Ring>
+            ) : (
+              <Ring size={problem ? "mid" : "big"}>
+                {!problem && <span className="sq"><Icon name="clock" /></span>}
+                <p className="t2" style={{ fontSize: problem ? 16 : 18 }}>{workedToday > 0 ? "Checked out" : "Not checked in"}</p>
+                <p className="s">{workedToday > 0 ? <>{hoursMinutes(workedToday)}<br />so far today</> : <>Shift 9:30 AM<br />to 6:30 PM</>}</p>
+              </Ring>
+            )}
+
+            {problem?.kind === "outside" && (
+              <Banner tone="bad" icon="pin" role="alert">
+                <p className="p"><span className="b">{problem.message.split(". ")[0]}.</span> {problem.message.split(". ").slice(1).join(". ")}</p>
+                {!data?.approvedDay && <Link to="/wfh" className="lnk">Request WFH</Link>}
+              </Banner>
+            )}
+            {problem?.kind === "weak" && (
+              <Banner tone="warn" icon="target" role="status">
+                <p className="p"><span className="b">Weak GPS signal.</span> Step near a window and try again. ({problem.message})</p>
+              </Banner>
+            )}
+            {problem?.kind === "other" && (
+              <Banner tone="bad" role="alert"><p className="p">{problem.message}</p></Banner>
+            )}
+
+            {!data?.open && !dayOff && !onFullLeave && !offline && (
+              <button className="chip" style={{ alignSelf: "center" }} aria-haspopup="dialog" aria-label={`Check-in location: ${chipLabel}. Change`} onClick={() => setPicker(true)}>
+                <Icon name={chipIcon} size="s" />{chipLabel}<Icon name="down" size="s" />
+              </button>
+            )}
+
+            {data?.open ? (
+              <button className="btn big sec" onClick={() => checkOut.mutate()} disabled={checkOut.isPending}>
+                {checkOut.isPending ? <Spinner /> : <Icon name="logout" />}Check out
+              </button>
+            ) : offline ? (
+              <button className="btn big" disabled><Icon name="check" />Check in</button>
+            ) : !dayOff && !onFullLeave ? (
+              <button className="btn big busy" onClick={onCheckIn} disabled={checkIn.isPending || !data}>
+                {checkIn.isPending ? <><Spinner white />Checking your location…</> : problem ? <><Icon name="retry" />Try again</> : <><Icon name="check" />{workedToday > 0 ? "Check in again" : "Check in"}</>}
+              </button>
+            ) : null}
+          </section>
         )}
-        {!open && data.locations.length === 0 && !data.approvedDay && (
-          <p className="mt-2 text-center text-xs text-sky">No office location is set up yet. Ask HR.</p>
+
+        <BalanceChips overview={overview.data} days={daysMine.data} offline={offline} lastSynced={lastSynced} female={me.gender === "female"} />
+
+        {!offline && (
+          <div className="row" style={{ gap: 8 }}>
+            <Link to="/leave" className="act"><span className="sq lil"><Icon name="cal" /></span><span className="t3" style={{ fontWeight: 700 }}>Apply leave</span></Link>
+            <Link to="/wfh" className="act"><span className="sq"><Icon name="home" /></span><span className="t3" style={{ fontWeight: 700 }}>Request WFH</span></Link>
+          </div>
         )}
-      </div>
-    </div>
+        {(me.isManager || me.isHR) && !offline && (
+          <div className="row" style={{ gap: 8 }}>
+            <Link to="/attendance" className="lnk" style={{ fontSize: 12 }}>My attendance</Link>
+            <span className="s">·</span>
+            <Link to="/policies" className="lnk" style={{ fontSize: 12 }}>HR policies</Link>
+          </div>
+        )}
+      </main>
+
+      {picker && data && (
+        <Sheet title="Where are you today?" onClose={() => setPicker(false)}>
+          <LocationPicker
+            data={data}
+            offices={offices}
+            clients={clients}
+            choice={choice}
+            onUse={(c) => {
+              setChoice(c);
+              setPicker(false);
+              setProblem(null);
+            }}
+          />
+        </Sheet>
+      )}
+      {consentOpen && <LocationConsent busy={consent.isPending} onAllow={() => consent.mutate()} onNotNow={() => setConsentOpen(false)} />}
+    </>
   );
 }
 
-function QuickAction({ to, icon, label }: { to: string; icon: React.ReactNode; label: string }) {
-  return (
-    <Link to={to} className="flex items-center gap-3 rounded-2xl border border-lavender bg-white p-4 text-navy active:bg-lavender/50">
-      {icon}
-      <span className="text-sm font-medium">{label}</span>
-    </Link>
-  );
+function locationSteps() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad/.test(ua)) {
+    return [<>Open your phone <span className="b">Settings</span></>, <>Tap <span className="b">Privacy &amp; Security</span> › <span className="b">Location Services</span></>, <>Tap <span className="b">Safari Websites</span> › <span className="b">While Using the App</span></>];
+  }
+  return [<>Open your phone <span className="b">Settings</span></>, <>Tap <span className="b">Apps</span> › <span className="b">Venxr People</span> (or Chrome)</>, <>Tap <span className="b">Location</span> › <span className="b">Allow while using the app</span></>];
 }
 
-function PickRow({ active, label, sub, onClick }: { active: boolean; label: string; sub: string; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className={cx("flex w-full items-center gap-3 rounded-2xl border p-4 text-left", active ? "border-navy bg-lavender" : "border-lavender bg-white")}>
-      <MapPin size={20} strokeWidth={2} className="text-navy" />
-      <span className="flex-1">
-        <span className="block font-medium text-navy">{label}</span>
-        <span className="block text-xs text-muted">{sub}</span>
+function LocationPicker({ data, offices, clients, choice, onUse }: { data: Today; offices: Location[]; clients: Location[]; choice: Choice; onUse: (c: Choice) => void }) {
+  const [sel, setSel] = useState<Choice>(choice.kind === "auto" ? (offices[0] ? { kind: "location", id: offices[0].id } : { kind: "auto" }) : choice);
+  const isSel = (c: Choice) => JSON.stringify(c) === JSON.stringify(sel);
+  const Option = ({ c, icon, title, sub }: { c: Choice; icon: "home" | "briefcase" | "building" | "pin"; title: string; sub: string }) => (
+    <button role="radio" aria-checked={isSel(c)} className="li" style={{ padding: "8px 16px", border: isSel(c) ? "2px solid var(--navy)" : undefined }} onClick={() => setSel(c)}>
+      <span className="ico m"><Icon name={icon} /></span>
+      <span className="col" style={{ gap: 0, flex: 1 }}>
+        <span className="p b">{title}</span>
+        <span className="s">{sub}</span>
       </span>
+      <span style={{ width: 24, height: 24, borderRadius: 999, border: isSel(c) ? "7px solid var(--navy)" : "2px solid var(--periwinkle)", flex: "none" }} />
     </button>
   );
+  const label = sel.kind === "wfh" ? "Work from home" : sel.kind === "on_duty" ? "On duty" : sel.kind === "location" ? data.locations.find((l) => l.id === sel.id)?.name : "Nearest location";
+  return (
+    <>
+      <div className="col" role="radiogroup" style={{ gap: 8 }}>
+        {data.approvedDay === "wfh" && <Option c={{ kind: "wfh" }} icon="home" title="Work from home" sub="Approved for today · check in from anywhere" />}
+        {data.approvedDay === "on_duty" && <Option c={{ kind: "on_duty" }} icon="briefcase" title="On duty" sub="Approved for today · check in from anywhere" />}
+        {offices.map((l, i) => (
+          <Option key={l.id} c={{ kind: "location", id: l.id }} icon="building" title={l.name} sub={`${i === 0 ? "Default · " : ""}${l.radiusM} m radius`} />
+        ))}
+        {clients.length > 0 && <p className="s b" style={{ color: "var(--navy)", marginTop: 8 }}>Client sites</p>}
+        {clients.map((l) => (
+          <Option key={l.id} c={{ kind: "location", id: l.id }} icon="pin" title={l.name} sub={`Client site · ${l.radiusM} m radius`} />
+        ))}
+        {data.locations.length === 0 && <p className="p muted">No office location is set up yet. Ask HR.</p>}
+      </div>
+      {!data.approvedDay && <p className="hint"><Icon name="info" size="s" />Work from home shows only on days your WFH is approved.</p>}
+      <button className="btn" onClick={() => onUse(sel)}>Use {label}</button>
+    </>
+  );
 }
 
-function CorrectionSheet({ item, onClose }: { item: Today["missedCheckouts"][number] | null; onClose: () => void }) {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [outTime, setOutTime] = useState("18:30");
-  const [reason, setReason] = useState("");
-  const save = useMutation({
-    mutationFn: () => api(`/attendance/${item!.id}/correction`, { body: { outTime, reason } }),
-    onSuccess: () => {
-      toast("Sent to HR");
-      qc.invalidateQueries({ queryKey: ["today"] });
-      onClose();
-    },
-  });
+function BalanceChips({ overview, days, offline, lastSynced, female }: { overview: any; days: any; offline: boolean; lastSynced: string | null; female: boolean }) {
+  if (!overview) {
+    return (
+      <>
+        <Skeleton w="40%" h={24} />
+        <div className="bento"><Skeleton h={112} /><Skeleton h={112} /><Skeleton h={112} /></div>
+      </>
+    );
+  }
+  const b = overview.balance;
+  const earned = Math.max(b.available, b.credited + b.carriedOver + b.adjustments);
+  const wfh = days?.usage?.wfh;
+  const wh = days?.usage?.whWfh;
+  const tiles: { label: string; n: number | null; of: string; pct: number; to: string; bg: string }[] = [
+    { label: "Leave", n: b.available, of: ` / ${earned}`, pct: earned ? b.available / earned : 0, to: "/leave", bg: "var(--lil-bg)" },
+    { label: "WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: " / month", pct: wfh ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "#dceeff" },
+    ...(female && wh ? [{ label: "Women's health", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "var(--green-bg)" }] : []),
+  ];
   return (
-    <Sheet open={Boolean(item)} onClose={onClose} title={item ? `Check-out on ${shortDate(item.workDate)}` : ""}>
-      {item && (
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-          <p className="text-sm text-muted">You checked in at {time(item.inAt)}. HR will review the time you give.</p>
-          <Field label="When did you stop working?">
-            <Input type="time" required value={outTime} onChange={(e) => setOutTime(e.target.value)} />
-          </Field>
-          <Field label="Reason">
-            <Textarea required minLength={3} placeholder="Forgot to check out before leaving" value={reason} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-          <ErrorNote error={save.error} />
-          <Button full type="submit" loading={save.isPending}>
-            Send to HR
-          </Button>
-        </form>
-      )}
-    </Sheet>
+    <section className="col" style={{ gap: 8 }} aria-label="Leave balance">
+      <div className="r8 sp">
+        <h2 className="t3">Leave left</h2>
+        {!offline && <Link to="/requests" className="lnk" style={{ fontSize: 12 }}>My requests</Link>}
+      </div>
+      <div className="bento" style={tiles.length === 2 ? { gridTemplateColumns: "repeat(2,minmax(0,1fr))" } : undefined}>
+        {tiles.map((t) => (
+          <Link key={t.label} to={t.to} className={cx("tile", offline && "off")} style={{ background: t.bg }} aria-label={`${t.label}: ${t.n ?? "unknown"} left`}>
+            <span className="s" style={{ minHeight: 32, color: "var(--navy)", fontWeight: 500 }}>{t.label}</span>
+            <span className="n">{t.n ?? "–"}<small>{t.of}</small></span>
+            <span className="bar" aria-hidden="true"><span style={{ width: `${Math.round(Math.min(1, t.pct) * 100)}%` }} /></span>
+          </Link>
+        ))}
+      </div>
+      {offline && lastSynced && <p className="s">Saved from {lastSynced}. May be out of date.</p>}
+      {!offline && <p className="s">Casual and sick share the leave balance.</p>}
+    </section>
+  );
+}
+
+function HomeSkeleton() {
+  return (
+    <section className="card" style={{ alignItems: "center" }} aria-busy="true" aria-label="Loading">
+      <div className="sk" style={{ width: 200, height: 200, borderRadius: 999 }} />
+      <div className="sk" style={{ width: 160, height: 40, borderRadius: 999 }} />
+      <div className="sk" style={{ width: "100%", height: 72, borderRadius: 999 }} />
+    </section>
   );
 }

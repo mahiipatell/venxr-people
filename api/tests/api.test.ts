@@ -18,14 +18,14 @@ beforeAll(async () => {
   setNow(NOW);
   await resetDb();
   await activateOffice();
-  ids.hr = await addUser({ email: "hr@venxr.com", name: "Hema HR", role: "hr" });
-  ids.ceo = await addUser({ email: "ceo@venxr.com", name: "Chandra CEO" });
-  ids.mgr = await addUser({ email: "mgr@venxr.com", name: "Manav Manager", manager: "ceo@venxr.com" });
-  ids.emp = await addUser({ email: "emp@venxr.com", name: "Priya Employee", manager: "mgr@venxr.com", gender: "female" });
-  ids.emp2 = await addUser({ email: "emp2@venxr.com", name: "Rohan Employee", manager: "mgr@venxr.com", gender: "male" });
-  ids.other = await addUser({ email: "other@venxr.com", name: "Omar Other", manager: "ceo@venxr.com" });
+  ids.hr = await addUser({ email: "hr@venxr.tech", name: "Hema HR", role: "hr" });
+  ids.ceo = await addUser({ email: "ceo@venxr.tech", name: "Chandra CEO" });
+  ids.mgr = await addUser({ email: "mgr@venxr.tech", name: "Manav Manager", manager: "ceo@venxr.tech" });
+  ids.emp = await addUser({ email: "emp@venxr.tech", name: "Priya Employee", manager: "mgr@venxr.tech", gender: "female" });
+  ids.emp2 = await addUser({ email: "emp2@venxr.tech", name: "Rohan Employee", manager: "mgr@venxr.tech", gender: "male" });
+  ids.other = await addUser({ email: "other@venxr.tech", name: "Omar Other", manager: "ceo@venxr.tech" });
   [hr, ceo, mgr, emp, emp2, other] = await Promise.all(
-    ["hr", "ceo", "mgr", "emp", "emp2", "other"].map((n) => login(`${n}@venxr.com`)),
+    ["hr", "ceo", "mgr", "emp", "emp2", "other"].map((n) => login(`${n}@venxr.tech`)),
   );
   const types = (await emp.get("/leave/overview")).body.types;
   casualId = types.find((t: { code: string }) => t.code === "casual").id;
@@ -45,10 +45,10 @@ describe("US1 login", () => {
   });
 
   it("counts down wrong codes", async () => {
-    const r1 = await request(app).post("/auth/otp/request").send({ email: "ceo@venxr.com" });
+    const r1 = await request(app).post("/auth/otp/request").send({ email: "ceo@venxr.tech" });
     expect(r1.status).toBe(200);
     const wrong = r1.body.devCode === "000000" ? "111111" : "000000";
-    const r2 = await request(app).post("/auth/otp/verify").send({ email: "ceo@venxr.com", code: wrong });
+    const r2 = await request(app).post("/auth/otp/verify").send({ email: "ceo@venxr.tech", code: wrong });
     expect(r2.status).toBe(400);
     expect(r2.body.message).toMatch(/4 tries left/);
   });
@@ -293,32 +293,32 @@ describe("US2 bulk add and US10 export", () => {
   it("reports bad rows by number and still imports the good ones", async () => {
     const csv = [
       "name,email,designation,department,manager_email,joining_date",
-      "Asha Good,asha@venxr.com,Designer,Design,mgr@venxr.com,01/06/2025",
-      "Bad Manager,badm@venxr.com,Designer,Design,ghost@venxr.com,2025-06-01",
-      "Asha Again,asha@venxr.com,Designer,Design,,2025-06-01",
-      "Loop A,loopa@venxr.com,Lead,Design,loopb@venxr.com,2025-06-01",
-      "Loop B,loopb@venxr.com,Lead,Design,loopa@venxr.com,2025-06-01",
-      "Bad Date,baddate@venxr.com,Lead,Design,,someday",
-      "Late Manager,late@venxr.com,Lead,Design,boss@venxr.com,2025-06-01",
-      "Boss Later,boss@venxr.com,Head,Design,,2025-06-01",
+      "Asha Good,asha@venxr.tech,Designer,Design,mgr@venxr.tech,01/06/2025",
+      "Bad Manager,badm@venxr.tech,Designer,Design,ghost@venxr.tech,2025-06-01",
+      "Asha Again,asha@venxr.tech,Designer,Design,,2025-06-01",
+      "Loop A,loopa@venxr.tech,Lead,Design,loopb@venxr.tech,2025-06-01",
+      "Loop B,loopb@venxr.tech,Lead,Design,loopa@venxr.tech,2025-06-01",
+      "Bad Date,baddate@venxr.tech,Lead,Design,,someday",
+      "Late Manager,late@venxr.tech,Lead,Design,boss@venxr.tech,2025-06-01",
+      "Boss Later,boss@venxr.tech,Head,Design,,2025-06-01",
     ].join("\n");
     const r = await hr.upload("/hr/employees/import", "file", csv, "people.csv", "text/csv");
     expect(r.status).toBe(200);
     const reasons = Object.fromEntries(r.body.errors.map((e: { row: number; reason: string }) => [e.row, e.reason]));
-    expect(reasons[3]).toMatch(/ghost@venxr.com isn't in this file or in the app/);
+    expect(reasons[3]).toMatch(/ghost@venxr.tech matches no employee in this file or in the app/);
     expect(reasons[4]).toMatch(/Duplicate email/);
     expect(Object.values(reasons).some((x) => /Reporting loop/.test(x as string))).toBe(true);
-    expect(reasons[7]).toMatch(/joiningDate/);
+    expect(r.body.errors.find((e: { row: number }) => e.row === 7)).toMatchObject({ column: "date_of_joining", name: "Bad Date" });
     // A manager listed lower in the same file still links.
-    const { rows } = await pool.query("SELECT m.email FROM users u JOIN users m ON m.id = u.manager_id WHERE u.email = 'late@venxr.com'");
-    expect(rows[0].email).toBe("boss@venxr.com");
+    const { rows } = await pool.query("SELECT m.email FROM users u JOIN users m ON m.id = u.manager_id WHERE u.email = 'late@venxr.tech'");
+    expect(rows[0].email).toBe("boss@venxr.tech");
     // DD/MM/YYYY dates are understood.
-    const asha = await pool.query("SELECT joining_date FROM users WHERE email = 'asha@venxr.com'");
+    const asha = await pool.query("SELECT joining_date FROM users WHERE email = 'asha@venxr.tech'");
     expect(asha.rows[0].joining_date).toBe("2025-06-01");
   });
 
   it("only lets a super-admin import HR admins", async () => {
-    const csv = "name,email,designation,department,joining_date,role\nNew HR,newhr@venxr.com,HR,HR,2025-06-01,hr\n";
+    const csv = "name,email,designation,department,joining_date,role\nNew HR,newhr@venxr.tech,HR,HR,2025-06-01,hr\n";
     const r = await hr.upload("/hr/employees/import", "file", csv, "people.csv", "text/csv");
     expect(r.body.errors[0].reason).toMatch(/super-admin/);
   });
@@ -329,7 +329,7 @@ describe("US2 bulk add and US10 export", () => {
     const lines = r.text.trim().split("\n");
     expect(lines[0]).toContain("Name,Email,Department,Date,Status");
     expect(lines).toHaveLength(1 + 3 * 2); // 3 people (incl. Asha from the import) x 2 days
-    expect(r.text).toContain("Rohan Employee,emp2@venxr.com,Product,2026-12-10,Present,09:30,17:45,495,8:15");
+    expect(r.text).toContain("Rohan Employee,emp2@venxr.tech,Product,2026-12-10,Present,09:30,17:45,495,8:15");
   });
 });
 
@@ -338,7 +338,7 @@ describe("Offboarding", () => {
     const r = await hr.patch(`/hr/employees/${ids.emp2}`, { status: "offboarded" });
     expect(r.status).toBe(200);
     expect((await emp2.get("/me")).status).toBe(401);
-    const otp = await request(app).post("/auth/otp/request").send({ email: "emp2@venxr.com" });
+    const otp = await request(app).post("/auth/otp/request").send({ email: "emp2@venxr.tech" });
     expect(otp.status).toBe(404);
   });
 });

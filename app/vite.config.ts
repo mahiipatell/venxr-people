@@ -1,12 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   plugins: [
     react(),
-    tailwindcss(),
     // Installable app: manifest + service worker. A new deploy replaces the old
     // version on every phone the next time the app opens, with no reinstall.
     VitePWA({

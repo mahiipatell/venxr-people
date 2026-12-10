@@ -13,27 +13,27 @@ export function Markdown({ text }: { text: string }) {
   const lines = text.split("\n");
   let i = 0;
   while (i < lines.length) {
-    const line = lines[i];
+    const line = lines[i]!;
     if (!line.trim()) {
       i++;
       continue;
     }
     if (line.startsWith("## ")) {
-      blocks.push(<h2 key={i} className="mb-2 mt-6 font-heading text-lg font-bold text-navy">{inline(line.slice(3))}</h2>);
+      blocks.push(<h2 key={i} className="t2" style={{ marginTop: 8 }}>{inline(line.slice(3))}</h2>);
       i++;
     } else if (line.startsWith("> ")) {
-      blocks.push(<p key={i} className="mb-3 rounded-xl bg-amber/25 px-4 py-3 text-sm text-navy">{inline(line.slice(2))}</p>);
+      blocks.push(<div key={i} className="ban warn"><p className="p">{inline(line.slice(2))}</p></div>);
       i++;
     } else if (/^[-*] /.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*] /.test(lines[i])) items.push(lines[i++].slice(2));
+      while (i < lines.length && /^[-*] /.test(lines[i]!)) items.push(lines[i++]!.slice(2));
       blocks.push(
-        <ul key={i} className="mb-3 list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed text-graphite">
+        <ul key={i} className="p" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
           {items.map((it, k) => <li key={k}>{inline(it)}</li>)}
         </ul>,
       );
     } else {
-      blocks.push(<p key={i} className="mb-3 text-[15px] leading-relaxed text-graphite">{inline(line)}</p>);
+      blocks.push(<p key={i} className="p">{inline(line)}</p>);
       i++;
     }
   }

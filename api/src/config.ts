@@ -13,6 +13,8 @@ const schema = z.object({
   /** Postgres schema for the app's tables. Production uses a private schema, not "public". */
   DB_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]*$/).default("public"),
   APP_ORIGIN: z.string().default("http://localhost:5173"),
+  /** Public address of the app, used in invite emails. Defaults to the first APP_ORIGIN. */
+  APP_URL: z.string().url().optional(),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM_NAME: z.string().default("Venxr People"),
@@ -21,8 +23,17 @@ const schema = z.object({
   /** Sender address for Brevo (must be verified in Brevo). Defaults to SMTP_USER. */
   MAIL_FROM_EMAIL: z.string().email().optional(),
   SENTRY_DSN: z.string().optional(),
-  SUPERADMIN_EMAIL: z.string().email().optional(),
-  SUPERADMIN_NAME: z.string().default("Super Admin"),
+  /**
+   * The first super-admin, created on every start if missing, so a fresh install always
+   * has one account that can log in. HR adds everyone else from inside the app.
+   */
+  SUPERADMIN_EMAIL: z.string().email().default("sahil@venxr.tech"),
+  SUPERADMIN_NAME: z.string().default("Sahil"),
+  /**
+   * Work email domains HR may add, comma-separated. "*" allows any domain.
+   * Venxr uses venanalytics.io and venxr.tech.
+   */
+  ALLOWED_EMAIL_DOMAINS: z.string().default("venanalytics.io,venxr.tech"),
   /** Development only: return the login code in the API response instead of emailing it. */
   DEV_SHOW_OTP: z.enum(["true", "false"]).default("false"),
 });
@@ -43,5 +54,6 @@ export const config = {
     parsed.data.DATABASE_SSL !== undefined
       ? parsed.data.DATABASE_SSL === "true"
       : parsed.data.NODE_ENV === "production",
+  allowedDomains: parsed.data.ALLOWED_EMAIL_DOMAINS.split(",").map((s) => s.trim().toLowerCase().replace(/^@/, "")).filter(Boolean),
   showOtp: parsed.data.DEV_SHOW_OTP === "true" && parsed.data.NODE_ENV !== "production",
 };

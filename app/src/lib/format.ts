@@ -49,3 +49,48 @@ export function greeting(): string {
 }
 
 export { shortDate };
+
+/** "2025-12-01" → "1 Dec 2025" */
+export function longYearDate(date: string | null | undefined): string {
+  if (!date) return "–";
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** "2026-12-10" → "Thursday, 10 Dec" */
+export function dayTitle(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** "2026-12-10" → "Thu 10 Dec" */
+export function shortDay(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "");
+}
+
+/** Dates as the design writes them: "Thu 17 to Fri 18 Dec", "Tue 22, Wed 23, Tue 29 Dec". */
+export function dayList(dates: string[]): string {
+  if (dates.length === 0) return "";
+  const parts = dates.map((d) => shortDay(d));
+  if (dates.length === 1) return parts[0]!;
+  const sameMonth = dates.every((d) => d.slice(0, 7) === dates[0]!.slice(0, 7));
+  const strip = (p: string) => (sameMonth ? p.replace(/ \w+$/, "") : p);
+  return parts.map((p, i) => (i === parts.length - 1 ? p : strip(p))).join(", ");
+}
+
+export function dayRange(start: string, end: string): string {
+  if (start === end) return shortDay(start);
+  const a = shortDay(start);
+  const b = shortDay(end);
+  return start.slice(0, 7) === end.slice(0, 7) ? `${a.replace(/ \w+$/, "")} to ${b}` : `${a} to ${b}`;
+}
+
+/** Today's date in India, YYYY-MM-DD. */
+export function todayIST(): string {
+  return new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+}
+
+/** "9:42 AM" style, but "9:42" without the period when `bare`. */
+export function clock(iso: string | Date | null | undefined, bare = false): string {
+  if (!iso) return "–";
+  const t = new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: IST });
+  return bare ? t.replace(/ [AP]M$/, "") : t;
+}

@@ -25,6 +25,54 @@ const smtp =
 
 export const mailerMode = config.BREVO_API_KEY ? "brevo" : smtp ? "smtp" : "log";
 
+async function send(to: string, name: string, subject: string, text: string, html: string): Promise<void> {
+  if (mailerMode === "brevo") {
+    const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": config.BREVO_API_KEY!, "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        sender: { name: config.MAIL_FROM_NAME, email: config.MAIL_FROM_EMAIL ?? config.SMTP_USER },
+        to: [{ email: to, name }],
+        subject,
+        textContent: text,
+        htmlContent: html,
+      }),
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`Brevo ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return;
+  }
+  if (mailerMode === "smtp") {
+    await smtp!.sendMail({ from: `"${config.MAIL_FROM_NAME}" <${config.SMTP_USER}>`, to, subject, text, html });
+    return;
+  }
+  if (!config.isTest) console.log(`[dev] Email to ${to}: ${subject}`);
+}
+
+/** The app's address for links in emails: APP_URL, or the first APP_ORIGIN. */
+export const appUrl = () => config.APP_URL ?? config.allowedOrigins[0] ?? "";
+
+/** HR added someone (or pressed Resend invite): how to install and log in. */
+export async function sendInvite(to: string, name: string, kind: "invite" | "reminder" = "invite"): Promise<void> {
+  const firstName = name.split(" ")[0];
+  const link = appUrl();
+  const subject = kind === "invite" ? "You're invited to Venxr People" : "Finish setting up Venxr People";
+  const lead =
+    kind === "invite"
+      ? "HR has added you to Venxr People, the app for attendance, leave and WFH."
+      : "Your Venxr People profile isn't finished yet. It takes about 2 minutes.";
+  const text =
+    `Hi ${firstName},\n\n${lead}\n\nOpen ${link} on your phone, enter ${to}, and type the 6-digit code we email you.\n\n` +
+    `This mailbox isn't monitored. For help, contact HR.`;
+  const html =
+    `<div style="font-family:Arial,sans-serif;color:#1A1A1A;max-width:420px">` +
+    `<p>Hi ${escapeHtml(firstName)},</p><p>${escapeHtml(lead)}</p>` +
+    `<p><a href="${escapeHtml(link)}" style="display:inline-block;background:#050545;color:#fff;padding:12px 24px;border-radius:999px;text-decoration:none;font-weight:bold">Open Venxr People</a></p>` +
+    `<p>Log in with <b>${escapeHtml(to)}</b> and the 6-digit code we email you.</p>` +
+    `<p style="color:#666;font-size:12px">This mailbox isn't monitored. For help, contact HR.</p></div>`;
+  await send(to, name, subject, text, html);
+}
+
 export async function sendLoginCode(to: string, name: string, code: string): Promise<void> {
   const firstName = name.split(" ")[0];
   const subject = `${code} is your Venxr People login code`;

@@ -7,6 +7,8 @@ import { api, hasStoredSession, refreshSession, setSession, setSignedOutHandler 
 export interface Me {
   id: string;
   email: string;
+  employeeCode: string;
+  isFinance: boolean;
   name: string;
   designation: string;
   department: string;

@@ -7,6 +7,7 @@ import type pg from "pg";
 import { one, query, tx, lockUser } from "../db/pool";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { parse } from "../lib/validate";
+import { todayIST } from "../lib/clock";
 import { notify } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
 import { isHR, me, type AuthUser } from "../middleware/auth";
@@ -24,7 +25,8 @@ approvalsRouter.get("/", async (req, res) => {
               u.joining_date AS "joiningDate", u.probation_end_date AS "probationEndDate",
               t.name AS "typeName", l.start_date AS "startDate", l.end_date AS "endDate", l.half, l.days, l.reason,
               l.document_id AS "documentId", t.document_after_days AS "documentAfterDays", l.created_at AS "createdAt",
-              l.approver_id IS NULL AS "hrQueue"
+              l.approver_id IS NULL AS "hrQueue",
+              (l.created_at AT TIME ZONE 'Asia/Kolkata')::date + 2 AS "documentDueDate"
        FROM leave_requests l JOIN users u ON u.id = l.user_id JOIN leave_types t ON t.id = l.leave_type_id
        WHERE l.status = 'pending' AND l.user_id <> $1 AND (l.approver_id = $1 OR ($2 AND l.approver_id IS NULL))
        ORDER BY l.created_at`,
@@ -47,6 +49,7 @@ approvalsRouter.get("/", async (req, res) => {
       photoUrl: photoId ? signFileLink(photoId) : null,
       documentUrl: documentId ? signFileLink(documentId) : null,
       documentNeeded: !documentId && documentAfterDays !== null && l.days > documentAfterDays,
+      documentOverdue: !documentId && documentAfterDays !== null && l.days > documentAfterDays && l.documentDueDate < todayIST(),
       // Their balance before this request, so the approver sees what's left after it.
       balance: (await balanceFor({ id: l.userId, joiningDate, probationEndDate })).balance,
     })),
@@ -86,9 +89,15 @@ async function assertMayDecide(user: AuthUser, requesterId: string, approverId: 
   if (approverId !== user.id && !isHR(user)) throw forbidden("This request isn't assigned to you.");
 }
 
-async function alreadyDecided(sql: string, id: string, client: pg.PoolClient) {
-  const row = await one<{ status: string; decidedBy: string | null }>(sql, [id], client);
+/**
+ * The request was decided before this call. A retry of the same decision by the same
+ * person is answered as a success (safe to retry, PRD §9); anything else is a conflict
+ * naming who decided first. Returns null when the call should count as a success.
+ */
+async function alreadyDecided(sql: string, id: string, client: pg.PoolClient, user: AuthUser, wanted: string) {
+  const row = await one<{ status: string; decidedBy: string | null; decidedById: string | null }>(sql, [id], client);
   if (!row) throw notFound();
+  if (row.decidedById === user.id && row.status === wanted) return null;
   const verb = row.status === "approved" ? "approved" : row.status === "rejected" ? "rejected" : "cancelled";
   return conflict("ALREADY_DECIDED", row.decidedBy ? `Already ${verb} by ${row.decidedBy}.` : `This request was already ${verb}.`);
 }
@@ -121,11 +130,16 @@ async function decideLeave(user: AuthUser, id: string, status: "approved" | "rej
       client,
     );
     if (!updated) {
-      throw await alreadyDecided(
-        `SELECT l.status, u.name AS "decidedBy" FROM leave_requests l LEFT JOIN users u ON u.id = l.decided_by WHERE l.id = $1`,
+      const err = await alreadyDecided(
+        `SELECT l.status, u.name AS "decidedBy", l.decided_by AS "decidedById"
+         FROM leave_requests l LEFT JOIN users u ON u.id = l.decided_by WHERE l.id = $1`,
         id,
         client,
+        user,
+        status,
       );
+      if (err) throw err;
+      return;
     }
     const when = req.startDate === req.endDate ? shortDate(req.startDate) : `${shortDate(req.startDate)} to ${shortDate(req.endDate)}`;
     await notify(
@@ -163,12 +177,17 @@ async function decideDay(user: AuthUser, groupId: string, status: "approved" | "
       client,
     );
     if (rows.length === 0) {
-      throw await alreadyDecided(
-        `SELECT r.status, u.name AS "decidedBy" FROM day_requests r LEFT JOIN users u ON u.id = r.decided_by
+      const err = await alreadyDecided(
+        `SELECT r.status, u.name AS "decidedBy", r.decided_by AS "decidedById"
+         FROM day_requests r LEFT JOIN users u ON u.id = r.decided_by
          WHERE r.group_id = $1 ORDER BY r.decided_at DESC NULLS LAST LIMIT 1`,
         groupId,
         client,
+        user,
+        status,
       );
+      if (err) throw err;
+      return;
     }
     const first = rows[0];
     if (first.kind === "wh_wfh") throw badRequest("AUTO", "This request doesn't need approval.");
@@ -192,7 +211,7 @@ async function decideDay(user: AuthUser, groupId: string, status: "approved" | "
       const manager = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [first.userId], client);
       if (manager?.managerId && manager.managerId !== user.id) {
         const name = await one<{ name: string }>("SELECT name FROM users WHERE id = $1", [first.userId], client);
-        await notify(manager.managerId, `${name?.name} is working from home`, when, "/team/today", client);
+        await notify(manager.managerId, `${name?.name} is working from home`, when, "/team", client);
       }
     }
   });

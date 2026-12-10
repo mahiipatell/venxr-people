@@ -13,6 +13,9 @@ import { balanceFor, checkLeaveRequest, leaveSettings, leaveTypes, resolveApprov
 import { saveUpload } from "./files";
 
 export const leaveRouter = Router();
+
+/** A sick-leave certificate can be added up to 2 days after applying (PRD §4, default). */
+export const SICK_DOC_GRACE_DAYS = 2;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 /** Everything the leave form needs in one call: types, balance, holidays, today. */
@@ -26,6 +29,15 @@ leaveRouter.get("/overview", async (req, res) => {
     leaveSettings(),
   ]);
   res.json({ today, types, balance, holidays, settings });
+});
+
+// PRD §9 contract: balance and types on their own (the app uses /overview for both at once).
+leaveRouter.get("/balance", async (req, res) => {
+  res.json(await balanceFor(me(req)));
+});
+
+leaveRouter.get("/types", async (_req, res) => {
+  res.json({ types: await leaveTypes() });
 });
 
 leaveRouter.post("/quote", async (req, res) => {
@@ -51,8 +63,8 @@ leaveRouter.post("/", async (req, res) => {
     const when = input.startDate === input.endDate ? shortDate(input.startDate) : `${shortDate(input.startDate)} to ${shortDate(input.endDate)}`;
     const title = `${user.name} asked for leave`;
     const body = `${when} · ${quote.days} ${quote.days === 1 ? "day" : "days"}`;
-    if (approverId) await notify(approverId, title, body, "/team/approvals", client);
-    else await notifyHR(title, body, "/team/approvals", client);
+    if (approverId) await notify(approverId, title, body, "/approvals", client);
+    else await notifyHR(title, body, "/approvals", client);
     return { id: row!.id, ...quote };
   });
   res.status(201).json(created);
@@ -62,19 +74,26 @@ leaveRouter.get("/mine", async (req, res) => {
   const user = me(req);
   const rows = await query(
     `SELECT l.id, t.name AS "typeName", t.code AS "typeCode", l.start_date AS "startDate", l.end_date AS "endDate",
-            l.half, l.days, l.reason, l.status, l.comment, l.created_at AS "createdAt", l.document_id AS "documentId",
-            t.document_after_days AS "documentAfterDays", d.name AS "decidedByName", a.name AS "approverName"
+            l.half, l.days, l.reason, l.status, l.comment, l.created_at AS "createdAt", l.decided_at AS "decidedAt", l.document_id AS "documentId",
+            t.document_after_days AS "documentAfterDays", d.name AS "decidedByName", a.name AS "approverName",
+            (l.created_at AT TIME ZONE 'Asia/Kolkata')::date + ${SICK_DOC_GRACE_DAYS} AS "documentDueDate"
      FROM leave_requests l JOIN leave_types t ON t.id = l.leave_type_id
      LEFT JOIN users d ON d.id = l.decided_by LEFT JOIN users a ON a.id = l.approver_id
      WHERE l.user_id = $1 ORDER BY l.start_date DESC LIMIT 100`,
     [user.id],
   );
   res.json(
-    rows.map(({ documentId, documentAfterDays, ...r }) => ({
-      ...r,
-      documentUrl: documentId ? signFileLink(documentId) : null,
-      documentNeeded: !documentId && documentAfterDays !== null && r.days > documentAfterDays && ["pending", "approved"].includes(r.status),
-    })),
+    rows.map(({ documentId, documentAfterDays, documentDueDate, ...r }) => {
+      const documentNeeded =
+        !documentId && documentAfterDays !== null && r.days > documentAfterDays && ["pending", "approved"].includes(r.status);
+      return {
+        ...r,
+        documentUrl: documentId ? signFileLink(documentId) : null,
+        documentNeeded,
+        documentDueDate: documentNeeded ? documentDueDate : null,
+        documentOverdue: documentNeeded && documentDueDate < todayIST(),
+      };
+    }),
   );
 });
 

@@ -44,7 +44,7 @@ async function main() {
     console.log("Demo company removed.");
   } else {
     const started = Date.now();
-    const result = await importEmployees(demoCsv(1000), { id: null, role: "superadmin" });
+    const result = await importEmployees(demoCsv(1000), { id: null, role: "superadmin" }, { anyDomain: true });
     await pool.query(
       `INSERT INTO locations (name, type, address, lat, lng, radius_m, active)
        SELECT $1, 'office', 'Test only', $2, $3, 100, true WHERE NOT EXISTS (SELECT 1 FROM locations WHERE name = $1)`,

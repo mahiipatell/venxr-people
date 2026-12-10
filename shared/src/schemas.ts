@@ -85,6 +85,8 @@ export const employeeCreateSchema = z.object({
   probationEndDate: isoDate.optional().or(z.literal("")),
   gender: z.enum(GENDERS).optional().or(z.literal("")),
   isFinance: z.boolean().default(false),
+  /** Optional opening balance from HR's sheet ("leave balance today"). */
+  leaveBalanceToday: z.number().min(0).max(100).refine((n) => Number.isInteger(n * 2), "Use whole or half days").optional(),
 });
 export const employeeUpdateSchema = employeeCreateSchema.partial().extend({
   status: z.enum(["active", "offboarded"]).optional(),
@@ -125,6 +127,9 @@ export const correctionDecisionSchema = z.object({
   outTime: time.optional(),
   comment: z.string().trim().max(500).default(""),
 });
+
+export const offboardStartSchema = z.object({ lastWorkingDay: isoDate });
+export const clearanceSchema = z.object({ kind: z.enum(["hr", "manager", "finance"]) });
 
 export const roleUpdateSchema = z.object({ role: z.enum(ROLES) });
 

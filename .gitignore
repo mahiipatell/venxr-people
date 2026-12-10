@@ -1,8 +1,3 @@
-<<<<<<< HEAD
-node_modules/
-**/node_modules/
-
-=======
 # Logs
 logs
 *.log
@@ -71,21 +66,11 @@ web_modules/
 .yarn-integrity
 
 # dotenv environment variable files
->>>>>>> origin/main
 .env
 .env.*
 !.env.example
+!.env.*.example
 
-<<<<<<< HEAD
-dist/
-build/
-coverage/
-.turbo/
-*.log
-
-.DS_Store
-Thumbs.db
-=======
 # parcel-bundler cache (https://parceljs.org/)
 .cache
 .parcel-cache
@@ -179,4 +164,3 @@ app/dev-dist
 app/android/app/build
 app/android/.gradle
 *.apk
->>>>>>> origin/main

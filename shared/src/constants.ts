@@ -9,10 +9,11 @@ export const GENDER_LABELS: Record<Gender, string> = {
   non_binary: "Non-binary",
 };
 
-export const EMPLOYMENT_TYPES = ["full_time", "intern", "contract"] as const;
+export const EMPLOYMENT_TYPES = ["full_time", "part_time", "intern", "contract"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const EMPLOYMENT_LABELS: Record<EmploymentType, string> = {
   full_time: "Full-time",
+  part_time: "Part-time",
   intern: "Intern",
   contract: "Contract",
 };

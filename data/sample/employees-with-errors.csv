@@ -1,0 +1,10 @@
+name,email,designation,department,manager_email,joining_date,employment_type,role,probation_end_date,gender
+Asha Mane,asha.mane@venxr.tech,Media Planner,Media Planning,kavya.pillai@venxr.tech,05/01/2026,full_time,employee,,female
+Ghost Report,ghost.report@venxr.tech,Analyst,Sales,nobody@venxr.tech,2026-01-05,full_time,employee,,male
+Asha Again,asha.mane@venxr.tech,Media Planner,Media Planning,,2026-01-05,full_time,employee,,female
+Loop One,loop.one@venxr.tech,Lead,Design,loop.two@venxr.tech,2026-01-05,full_time,employee,,
+Loop Two,loop.two@venxr.tech,Lead,Design,loop.one@venxr.tech,2026-01-05,full_time,employee,,
+Bad Date,bad.date@venanalytics.io,Analyst,Finance,,someday,full_time,employee,,
+Personal Mail,someone@gmail.com,Analyst,Finance,,2026-01-05,full_time,employee,,
+Late Manager,late.manager@venanalytics.io,Developer,Engineering,boss.later@venanalytics.io,2026-02-02,full_time,employee,,male
+Boss Later,boss.later@venanalytics.io,Tech Lead,Engineering,nikhil.rao@venanalytics.io,2025-02-02,full_time,employee,,female

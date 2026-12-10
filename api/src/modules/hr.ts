@@ -23,10 +23,12 @@ import { parse } from "../lib/validate";
 import { audit } from "../lib/audit";
 import { notify } from "../lib/notify";
 import { wouldCreateLoop } from "../lib/hierarchy";
+import { allowedDomainsText, isAllowedEmail } from "../lib/domains";
 import { signFileLink } from "../lib/tokens";
 import { me } from "../middleware/auth";
 import { balanceFor, leaveSettings, leaveTypes } from "../services/leave";
-import { CSV_TEMPLATE, importEmployees } from "../services/importEmployees";
+import { CSV_TEMPLATE, importEmployees, setOpeningBalance } from "../services/importEmployees";
+import { sendInvite } from "../lib/mailer";
 import { createLoginCode } from "./auth";
 import { csvExport } from "./team";
 import { loadProfile } from "./people";
@@ -35,20 +37,38 @@ export const hrRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 hrRouter.get("/employees", async (req, res) => {
-  const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
-  const status = req.query.status === "offboarded" ? "offboarded" : "active";
-  const cursor = typeof req.query.cursor === "string" ? req.query.cursor : "";
+  const str = (v: unknown, max = 100) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+  const q = str(req.query.q);
+  const tab = req.query.status === "offboarded" ? "offboarded" : req.query.status === "offboarding" ? "offboarding" : "active";
+  const department = str(req.query.department);
+  const role = str(req.query.role); // employee | manager | hr | superadmin
+  const onboarding = str(req.query.onboarding);
+  const managerId = str(req.query.managerId, 40);
+  const noManager = req.query.noManager === "1";
+  const cursor = str(req.query.cursor, 200);
   const [cursorName, cursorId] = cursor ? cursor.split("|") : ["", ""];
   const rows = await query(
-    `SELECT u.id, u.name, u.email, u.designation, u.department, u.role, u.joining_date AS "joiningDate",
-            u.onboarding_status AS "onboardingStatus", u.photo_file_id AS "photoId", m.name AS "managerName",
-            u.manager_id IS NULL AS "noManager"
+    `SELECT u.id, u.name, u.email, u.employee_code AS "employeeCode", u.designation, u.department, u.role,
+            u.joining_date AS "joiningDate", u.onboarding_status AS "onboardingStatus", u.photo_file_id AS "photoId",
+            m.name AS "managerName", u.manager_id IS NULL AS "noManager", u.last_working_day AS "lastWorkingDay",
+            EXISTS (SELECT 1 FROM users r WHERE r.manager_id = u.id AND r.status = 'active') AS "isManager",
+            o.last_working_day AS "offboardingOn"
      FROM users u LEFT JOIN users m ON m.id = u.manager_id
-     WHERE u.status = $1
-       AND ($2 = '' OR u.name ILIKE '%' || $2 || '%' OR u.email ILIKE '%' || $2 || '%' OR u.department ILIKE '%' || $2 || '%')
+     LEFT JOIN offboardings o ON o.user_id = u.id AND o.status = 'in_progress'
+     WHERE ($1 = 'offboarded' AND u.status = 'offboarded'
+            OR $1 = 'active' AND u.status = 'active'
+            OR $1 = 'offboarding' AND u.status = 'active' AND o.user_id IS NOT NULL)
+       AND ($2 = '' OR u.name ILIKE '%' || $2 || '%' OR u.email ILIKE '%' || $2 || '%'
+            OR u.department ILIKE '%' || $2 || '%' OR u.employee_code ILIKE '%' || $2 || '%')
        AND ($3 = '' OR (lower(u.name), u.id::text) > (lower($3), $4))
+       AND ($5 = '' OR u.department = $5)
+       AND ($6 = '' OR ($6 = 'manager' AND EXISTS (SELECT 1 FROM users r WHERE r.manager_id = u.id AND r.status = 'active'))
+            OR u.role = $6)
+       AND ($7 = '' OR u.onboarding_status = $7)
+       AND (NOT $8 OR (u.manager_id IS NULL AND u.role = 'employee'))
+       AND ($9 = '' OR u.manager_id::text = $9)
      ORDER BY lower(u.name), u.id::text LIMIT 51`,
-    [status, q, cursorName, cursorId],
+    [tab, q, cursorName, cursorId, department, role, onboarding, noManager, managerId],
   );
   const counts = await one(
     `SELECT count(*) FILTER (WHERE onboarding_status = 'invited')::int AS invited,
@@ -57,9 +77,26 @@ hrRouter.get("/employees", async (req, res) => {
             count(*)::int AS total
      FROM users WHERE status = 'active'`,
   );
+  const departments = await query<{ department: string }>(
+    "SELECT DISTINCT department FROM users WHERE status = 'active' AND department <> '' ORDER BY department",
+  );
   const page = rows.slice(0, 50).map(({ photoId, ...r }) => ({ ...r, photoUrl: photoId ? signFileLink(photoId) : null }));
   const last = page[page.length - 1];
-  res.json({ employees: page, counts, nextCursor: rows.length > 50 && last ? `${last.name}|${last.id}` : null });
+  res.json({
+    employees: page,
+    counts,
+    departments: departments.map((d) => d.department),
+    nextCursor: rows.length > 50 && last ? `${last.name}|${last.id}` : null,
+  });
+});
+
+/** People HR can pick as a manager in the Add employee form. */
+hrRouter.get("/managers", async (_req, res) => {
+  res.json({
+    people: await query(
+      `SELECT id, name, email, designation, department FROM users WHERE status = 'active' ORDER BY name LIMIT 2000`,
+    ),
+  });
 });
 
 hrRouter.get("/employees/template.csv", (_req, res) => {
@@ -84,6 +121,7 @@ hrRouter.post("/employees", async (req, res) => {
   const actor = me(req);
   const input = parse(employeeCreateSchema, req.body);
   if (input.role !== "employee" && actor.role !== "superadmin") throw forbidden("Only a super-admin can add HR admins.");
+  if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use a Venxr work email (${allowedDomainsText()}).`);
   const created = await tx(async (client) => {
     const exists = await one("SELECT 1 FROM users WHERE email = $1", [input.email], client);
     if (exists) throw conflict("EMAIL_TAKEN", "Someone with this email already exists.");
@@ -104,7 +142,16 @@ hrRouter.post("/employees", async (req, res) => {
     await audit(actor.id, "create", "user", row!.id, null, input, client);
     return row!;
   });
-  res.status(201).json(await loadProfile(created.id));
+  if (input.leaveBalanceToday !== undefined) await setOpeningBalance(created.id, input.leaveBalanceToday, actor.id);
+  let invited = false;
+  try {
+    await sendInvite(input.email, input.name, "invite");
+    await pool.query("UPDATE users SET invited_at = now() WHERE id = $1", [created.id]);
+    invited = true;
+  } catch (err) {
+    console.error("Invite email failed:", (err as Error).message);
+  }
+  res.status(201).json({ ...(await loadProfile(created.id)), invited });
 });
 
 hrRouter.patch("/employees/:id", async (req, res) => {
@@ -114,6 +161,11 @@ hrRouter.patch("/employees/:id", async (req, res) => {
   if (!before) throw notFound();
   if (input.role && input.role !== before.role && actor.role !== "superadmin") throw forbidden("Only a super-admin can change roles.");
   if (before.role === "superadmin" && actor.role !== "superadmin") throw forbidden("Only a super-admin can edit a super-admin.");
+  if (input.email && input.email !== before.email) {
+    if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use a Venxr work email (${allowedDomainsText()}).`);
+    // Changing an admin's email would let the editor take over that admin's login.
+    if (before.role !== "employee" && actor.role !== "superadmin") throw forbidden("Only a super-admin can change an admin's email.");
+  }
 
   await tx(async (client) => {
     let managerId: string | null | undefined = undefined;
@@ -164,15 +216,22 @@ hrRouter.post("/employees/import", upload.single("file"), async (req, res) => {
   const actor = me(req);
   const csv = req.file?.buffer ?? (typeof req.body?.csv === "string" ? req.body.csv : null);
   if (!csv || csv.length === 0) throw badRequest("NO_FILE", "Choose a CSV file to import.");
-  res.json(await importEmployees(csv, actor));
+  const dryRun = req.query.dryRun === "1" || req.body?.dryRun === "true" || req.body?.dryRun === true;
+  res.json(await importEmployees(csv, actor, { dryRun }));
 });
 
 /** For when the code email lands in Junk: HR reads a code out to the person. */
 hrRouter.post("/employees/:id/login-code", async (req, res) => {
   const actor = me(req);
-  const user = await one<{ email: string; status: string }>("SELECT email, status FROM users WHERE id = $1", [req.params.id]);
+  const user = await one<{ email: string; status: string; role: string }>("SELECT email, status, role FROM users WHERE id = $1", [req.params.id]);
   if (!user) throw notFound();
   if (user.status !== "active") throw badRequest("INACTIVE", "This person is offboarded.");
+  // A login code is a way into that account. HR admins can produce one for employees only;
+  // codes for HR admins and super-admins come from a super-admin.
+  if (user.role !== "employee" && actor.role !== "superadmin") {
+    throw forbidden("Only a super-admin can show a login code for an HR admin or super-admin.");
+  }
+  if (req.params.id === actor.id) throw forbidden("Ask another admin for a login code.");
   const code = await createLoginCode(user.email);
   await audit(actor.id, "login_code", "user", req.params.id, null, null);
   res.json({ code, expiresInMinutes: 10 });

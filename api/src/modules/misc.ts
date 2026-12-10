@@ -6,6 +6,16 @@ import { me } from "../middleware/auth";
 
 export const policiesRouter = Router();
 export const notificationsRouter = Router();
+export const locationsRouter = Router();
+
+/** Active locations only, for auto-selecting where someone is checking in. */
+locationsRouter.get("/", async (_req, res) => {
+  res.json({
+    locations: await query(
+      `SELECT id, name, type, address, lat, lng, radius_m AS "radiusM" FROM locations WHERE active ORDER BY type, name`,
+    ),
+  });
+});
 
 policiesRouter.get("/", async (req, res) => {
   const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";

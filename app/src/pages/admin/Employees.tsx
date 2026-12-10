@@ -1,390 +1,551 @@
-// HR: employees, CSV import, login codes, balance corrections and offboarding.
-import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+// HR: employees list (H01), add employee (H02), CSV upload with preview (H03) and one employee's page.
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, KeyRound, Search, Upload, UserPlus } from "lucide-react";
-import { EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, GENDERS, GENDER_LABELS } from "@venxr/shared/src/constants";
-import { shortDate } from "@venxr/shared/src/dates";
-import { api, downloadCsv } from "../../lib/api";
+import { addDays } from "@venxr/shared/src/dates";
+import { EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, GENDER_LABELS, GENDERS, type EmploymentType, type Gender } from "@venxr/shared/src/constants";
+import { api, ApiError, downloadCsv } from "../../lib/api";
 import { useMe } from "../../lib/auth";
-import { ago } from "../../lib/format";
-import { Page } from "../../components/Layout";
-import { Avatar, Button, Card, Chip, Empty, ErrorNote, Field, Input, Select, Sheet, Skeleton, useToast } from "../../components/ui";
+import { ago, longYearDate, todayIST } from "../../lib/format";
+import { Avatar, Banner, ErrorText, Field, Icon, Skeleton, Spinner, Status, cx, useToast } from "../../components/kit";
+import { Head, useHrSummary } from "./Admin";
 
-const ONBOARDING: Record<string, { label: string; tone: "amber" | "periwinkle" | "emerald" }> = {
-  invited: { label: "Invited", tone: "amber" },
-  in_progress: { label: "In progress", tone: "periwinkle" },
-  complete: { label: "Complete", tone: "emerald" },
-};
+const ONBOARDING: Record<string, ["nav" | "wait" | "ok", string]> = { invited: ["nav", "Invited"], in_progress: ["wait", "In progress"], complete: ["ok", "Complete"] };
+type Tab = "active" | "offboarding" | "offboarded";
 
 export function Employees() {
   const navigate = useNavigate();
-  const toast = useToast();
+  const summary = useHrSummary().data;
+  const [params, setParams] = useSearchParams();
+  const tab = (params.get("tab") as Tab) || "active";
   const [q, setQ] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const department = params.get("department") ?? "";
+  const role = params.get("role") ?? "";
+  const onboarding = params.get("onboarding") ?? "";
+  const managerId = params.get("managerId") ?? "";
+  const noManager = params.get("noManager") === "1";
   useEffect(() => {
     const t = setTimeout(() => setDebounced(q.trim()), 250);
     return () => clearTimeout(t);
   }, [q]);
+  const set = (k: string, v: string) => {
+    const next = new URLSearchParams(params);
+    if (v) next.set(k, v);
+    else next.delete(k);
+    setParams(next, { replace: true });
+  };
+
+  const qs = new URLSearchParams({ status: tab, q: debounced, department, role, onboarding, managerId, ...(noManager ? { noManager: "1" } : {}) }).toString();
   const list = useInfiniteQuery({
-    queryKey: ["hr-employees", debounced],
-    queryFn: ({ pageParam }) =>
-      api<{ employees: any[]; counts: any; nextCursor: string | null }>(`/hr/employees?q=${encodeURIComponent(debounced)}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
+    queryKey: ["hr-employees", qs],
+    queryFn: ({ pageParam }) => api<{ employees: any[]; departments: string[]; nextCursor: string | null }>(`/hr/employees?${qs}${pageParam ? `&cursor=${encodeURIComponent(pageParam)}` : ""}`),
     initialPageParam: "",
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    getNextPageParam: (l) => l.nextCursor ?? undefined,
   });
-  const counts = list.data?.pages[0]?.counts;
-  const people = list.data?.pages.flatMap((p) => p.employees) ?? [];
+  const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers"), staleTime: 60_000 });
+  const rows = list.data?.pages.flatMap((p) => p.employees) ?? [];
+  const departments = list.data?.pages[0]?.departments ?? [];
 
   return (
-    <Page title="Employees" back>
-      {counts && (
-        <div className="grid grid-cols-3 gap-2 text-center">
-          <Count label="Invited" value={counts.invited} />
-          <Count label="In progress" value={counts.inProgress} />
-          <Count label="Complete" value={counts.complete} />
+    <>
+      <Head
+        title="Employees"
+        sub={summary ? `${summary.active} active${summary.lastAdded ? ` · last added ${longYearDate(String(summary.lastAdded).slice(0, 10))}` : ""}` : " "}
+        actions={
+          <>
+            <Link to="/admin/employees/import" className="btn sec" style={{ width: "auto" }}><Icon name="upload" />Upload CSV</Link>
+            <Link to="/admin/employees/new" className="btn" style={{ width: "auto" }}><Icon name="plus" />Add employee</Link>
+          </>
+        }
+      />
+      {summary && summary.noManager > 0 && !noManager && (
+        <Banner tone="warn" center>
+          <div className="r8 sp wrap" style={{ width: "100%" }}>
+            <p className="p">
+              <span className="b">{summary.noManager} {summary.noManager === 1 ? "employee has" : "employees have"} no reporting manager.</span> Their leave and WFH requests go to HR until you add one.
+            </p>
+            <button className="lnk" onClick={() => set("noManager", "1")}>Show them</button>
+          </div>
+        </Banner>
+      )}
+      <nav className="tabs" aria-label="Status">
+        {([["active", "Active", summary?.active], ["offboarding", "Offboarding", summary?.offboarding], ["offboarded", "Offboarded", summary?.offboarded]] as [Tab, string, number | undefined][]).map(([t, l, n]) => (
+          <button key={t} className={tab === t ? "on" : ""} aria-current={tab === t} onClick={() => set("tab", t === "active" ? "" : t)}>
+            {l}{n !== undefined && <span className="n">{n}</span>}
+          </button>
+        ))}
+      </nav>
+      <div className="r8 wrap">
+        <label className="search">
+          <Icon name="search" />
+          <input type="search" placeholder="Search by name, email or ID" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search employees" />
+        </label>
+        <select className="chipsel" aria-label="Department" value={department} onChange={(e) => set("department", e.target.value)}>
+          <option value="">Department: All</option>
+          {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+        <select className="chipsel" aria-label="Manager" value={managerId} onChange={(e) => set("managerId", e.target.value)}>
+          <option value="">Manager: All</option>
+          {(managers.data?.people ?? []).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+        <select className="chipsel" aria-label="Role" value={role} onChange={(e) => set("role", e.target.value)}>
+          <option value="">Role: All</option>
+          <option value="employee">Employee</option>
+          <option value="manager">Manager</option>
+          <option value="hr">HR admin</option>
+          <option value="superadmin">Super-admin</option>
+        </select>
+        <select className="chipsel" aria-label="Onboarding" value={onboarding} onChange={(e) => set("onboarding", e.target.value)}>
+          <option value="">Onboarding: All</option>
+          <option value="invited">Invited</option>
+          <option value="in_progress">In progress</option>
+          <option value="complete">Complete</option>
+        </select>
+        {noManager && <button className="chip sel" onClick={() => set("noManager", "")}>No manager <Icon name="x" size="s" /></button>}
+      </div>
+      {list.isPending ? (
+        <Skeleton h={400} />
+      ) : list.error ? (
+        <ErrorText error={list.error} />
+      ) : (
+        <div className="tw">
+          <table className="t">
+            <thead>
+              <tr><th>Name</th><th>Department</th><th>Role</th><th>Manager</th><th>{tab === "active" ? "Joined" : "Last day"}</th><th>Onboarding</th><th><span className="sr">Action</span></th></tr>
+            </thead>
+            <tbody>
+              {rows.map((e) => (
+                <tr key={e.id} style={{ cursor: "pointer" }} onClick={() => navigate(`/admin/employees/${e.id}`)}>
+                  <td>
+                    <div className="cell">
+                      <Avatar name={e.name} photoUrl={e.photoUrl} />
+                      <div><span className="b">{e.name}</span><span className="s">{e.employeeCode} · {e.email}</span></div>
+                    </div>
+                  </td>
+                  <td>{e.department}</td>
+                  <td>{e.role === "superadmin" ? "Super-admin" : e.role === "hr" ? "HR admin" : e.isManager ? "Manager" : "Employee"}</td>
+                  <td>{e.managerName ?? (e.role === "employee" ? <Status tone="bad">No manager</Status> : "–")}</td>
+                  <td className="nw">{longYearDate(tab === "active" ? e.joiningDate : e.offboardingOn ?? e.lastWorkingDay)}</td>
+                  <td>{tab === "offboarding" ? <Status tone="wait">Offboarding</Status> : <Status tone={ONBOARDING[e.onboardingStatus]![0]}>{ONBOARDING[e.onboardingStatus]![1]}</Status>}</td>
+                  <td><Link to={tab === "offboarding" ? `/admin/offboarding/${e.id}` : `/admin/employees/${e.id}`} className="lnk" onClick={(ev) => ev.stopPropagation()}>View</Link></td>
+                </tr>
+              ))}
+              {rows.length === 0 && (
+                <tr><td colSpan={7} style={{ textAlign: "center", padding: 40 }} className="muted">No one matches these filters.</td></tr>
+              )}
+            </tbody>
+          </table>
         </div>
       )}
-      <div className="mt-4 grid grid-cols-3 gap-2">
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <UserPlus size={16} /> Add
-        </Button>
-        <Button size="sm" variant="secondary" onClick={() => setImporting(true)}>
-          <Upload size={16} /> Import
-        </Button>
-        <Button size="sm" variant="secondary" onClick={() => setExporting(true)}>
-          <Download size={16} /> Export
-        </Button>
+      <div className="r8 sp">
+        <p className="s">Showing {rows.length}{list.hasNextPage ? "+" : ""}</p>
+        {list.hasNextPage && <button className="btn sm sec" style={{ width: "auto" }} disabled={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>{list.isFetchingNextPage ? <Spinner /> : null}Load more</button>}
       </div>
-      <div className="relative mt-4">
-        <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" aria-hidden />
-        <Input className="pl-11" placeholder="Search name, email or team" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search employees" />
-      </div>
-      <div className="mt-4">
-        {list.isPending ? (
-          <Skeleton className="h-64" />
-        ) : people.length === 0 ? (
-          <Empty title="No employees found" body="Add people one by one, or import a CSV." />
-        ) : (
-          <Card className="divide-y divide-lavender p-0">
-            {people.map((p) => (
-              <button key={p.id} onClick={() => navigate(`/admin/employees/${p.id}`)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
-                <Avatar name={p.name} url={p.photoUrl} size={36} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-navy">{p.name}</span>
-                  <span className="block truncate text-xs text-muted">
-                    {p.email}
-                    {p.noManager && p.role === "employee" ? " · no manager set" : ""}
-                  </span>
-                </span>
-                <Chip tone={ONBOARDING[p.onboardingStatus].tone}>{ONBOARDING[p.onboardingStatus].label}</Chip>
-              </button>
-            ))}
-          </Card>
-        )}
-        {list.hasNextPage && (
-          <Button variant="secondary" full className="mt-3" loading={list.isFetchingNextPage} onClick={() => list.fetchNextPage()}>
-            Show more
-          </Button>
-        )}
-      </div>
-      <EmployeeSheet open={adding} onClose={() => setAdding(false)} />
-      <ImportSheet open={importing} onClose={() => setImporting(false)} />
-      <ExportSheet open={exporting} onClose={() => setExporting(false)} onError={(m) => toast(m)} />
-    </Page>
+    </>
   );
 }
 
-function Count({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="rounded-2xl border border-lavender bg-white py-3">
-      <p className="font-heading text-2xl font-bold text-navy">{value}</p>
-      <p className="text-xs text-muted">{label}</p>
-    </div>
-  );
+// Add employee -------------------------------------------------------------------------
+
+interface Form {
+  name: string;
+  email: string;
+  designation: string;
+  department: string;
+  managerEmail: string;
+  joiningDate: string;
+  employmentType: EmploymentType;
+  role: "employee" | "hr" | "superadmin";
+  probationEndDate: string;
+  gender: Gender | "";
+  isFinance: boolean;
+  leaveBalanceToday: string;
 }
 
-function ExportSheet({ open, onClose, onError }: { open: boolean; onClose: () => void; onError: (m: string) => void }) {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
-  const [from, setFrom] = useState(`${today.slice(0, 7)}-01`);
-  const [to, setTo] = useState(today);
-  const [busy, setBusy] = useState(false);
-  return (
-    <Sheet open={open} onClose={onClose} title="Company attendance CSV">
-      <div className="space-y-4">
-        <p className="text-sm text-muted">One row per person per working day, with status, check-in, check-out and minutes. For payroll.</p>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="From">
-            <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </Field>
-          <Field label="To">
-            <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          </Field>
-        </div>
-        <Button
-          full
-          loading={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await downloadCsv(`/hr/attendance.csv?from=${from}&to=${to}`, `venxr-attendance-${from}-to-${to}.csv`);
-              onClose();
-            } catch (e: any) {
-              onError(e.message);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <Download size={18} /> Download CSV
-        </Button>
-      </div>
-    </Sheet>
-  );
-}
-
-function ImportSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const qc = useQueryClient();
-  const [result, setResult] = useState<any | null>(null);
-  const run = useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData();
-      form.append("file", file);
-      return api("/hr/employees/import", { form });
-    },
-    onSuccess: (r) => {
-      setResult(r);
-      qc.invalidateQueries({ queryKey: ["hr-employees"] });
-      qc.invalidateQueries({ queryKey: ["people"] });
-    },
-  });
-  useEffect(() => {
-    if (open) setResult(null);
-  }, [open]);
-  return (
-    <Sheet open={open} onClose={onClose} title="Import employees">
-      <div className="space-y-4">
-        <p className="text-sm text-graphite">
-          Columns: name, email, designation, department, manager_email, joining_date, employment_type, role, probation_end_date, gender. Existing emails are updated.
-        </p>
-        <Button variant="secondary" full onClick={() => downloadCsv("/hr/employees/template.csv", "venxr-employees-template.csv")}>
-          <Download size={18} /> Download the template
-        </Button>
-        <label className="block">
-          <span className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-full bg-navy font-bold text-white">
-            <Upload size={18} /> {run.isPending ? "Importing…" : "Choose CSV file"}
-          </span>
-          <input type="file" accept=".csv,text/csv" className="sr-only" onChange={(e) => e.target.files?.[0] && run.mutate(e.target.files[0])} />
-        </label>
-        <ErrorNote error={run.error} />
-        {result && (
-          <div className="space-y-2">
-            <p className="rounded-xl bg-lavender px-4 py-3 text-sm text-navy">
-              {result.created} added, {result.updated} updated, {result.failed} {result.failed === 1 ? "row" : "rows"} skipped.
-            </p>
-            {result.errors.length > 0 && (
-              <Card className="max-h-64 divide-y divide-lavender overflow-y-auto p-0">
-                {result.errors.map((e: any) => (
-                  <div key={`${e.row}-${e.email}`} className="px-4 py-2 text-sm">
-                    <span className="font-medium text-navy">Row {e.row}</span>
-                    {e.email && <span className="text-muted"> · {e.email}</span>}
-                    <p className="text-graphite">{e.reason}</p>
-                  </div>
-                ))}
-              </Card>
-            )}
-          </div>
-        )}
-      </div>
-    </Sheet>
-  );
-}
-
-function EmployeeSheet({ open, onClose, employee }: { open: boolean; onClose: () => void; employee?: any }) {
+export function AddEmployee() {
   const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
-  const blank = { name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: "", employmentType: "full_time", role: "employee", probationEndDate: "", gender: "", isFinance: false };
-  const [f, setF] = useState<any>(blank);
-  useEffect(() => {
-    if (open) {
-      setF(
-        employee
-          ? {
-              name: employee.name, email: employee.email, designation: employee.designation, department: employee.department,
-              managerEmail: employee.managerEmail ?? "", joiningDate: employee.joiningDate, employmentType: employee.employmentType,
-              role: employee.role, probationEndDate: employee.probationEndDate ?? "", gender: employee.gender ?? "", isFinance: employee.isFinance,
-            }
-          : blank,
-      );
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, employee]);
-  const set = (k: string) => (e: any) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
+  const navigate = useNavigate();
+  const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers") });
+  const depts = useQuery({ queryKey: ["hr-employees", "depts"], queryFn: () => api<{ departments: string[] }>("/hr/employees?status=active") });
+  const today = todayIST();
+  const [f, setF] = useState<Form>({ name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: today, employmentType: "full_time", role: "employee", probationEndDate: addDays(today, 90), gender: "", isFinance: false, leaveBalanceToday: "" });
+  const up = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
+
   const save = useMutation({
-    mutationFn: () => (employee ? api(`/hr/employees/${employee.id}`, { method: "PATCH", body: f }) : api("/hr/employees", { body: f })),
-    onSuccess: () => {
-      toast(employee ? "Saved" : "Employee added. They can log in now.");
+    mutationFn: () =>
+      api<{ id: string; invited: boolean }>("/hr/employees", {
+        body: {
+          ...f,
+          probationEndDate: f.probationEndDate || "",
+          leaveBalanceToday: f.leaveBalanceToday === "" ? undefined : Number(f.leaveBalanceToday),
+        },
+      }),
+    onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["hr-employees"] });
-      qc.invalidateQueries({ queryKey: ["hr-employee"] });
-      onClose();
+      qc.invalidateQueries({ queryKey: ["hr-summary"] });
+      qc.invalidateQueries({ queryKey: ["hr-managers"] });
+      toast({ text: r.invited ? `Added ${f.name}. Invite sent to ${f.email}.` : `Added ${f.name}. The invite email couldn't be sent; resend it from Onboarding.`, wide: true });
+      navigate(`/admin/employees/${r.id}`, { replace: true });
     },
   });
+  const err = save.error instanceof ApiError ? save.error : null;
+  const fieldErr = (k: string) => (err?.details?.fields?.[k] as string | undefined) ?? (err?.code === "EMAIL_DOMAIN" || err?.code === "EMAIL_TAKEN" ? (k === "email" ? err.message : undefined) : err?.code === "NO_MANAGER" && k === "managerEmail" ? err.message : undefined);
+  const required: (keyof Form)[] = ["name", "email", "designation", "department", "joiningDate"];
+  const missing = required.filter((k) => !String(f[k]).trim()).length + (f.role === "employee" && !f.managerEmail ? 0 : 0);
+
   return (
-    <Sheet open={open} onClose={onClose} title={employee ? "Edit employee" : "Add employee"}>
-      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <Field label="Full name"><Input required value={f.name} onChange={set("name")} /></Field>
-        <Field label="Work email"><Input type="email" required value={f.email} onChange={set("email")} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Designation"><Input required value={f.designation} onChange={set("designation")} /></Field>
-          <Field label="Department"><Input required value={f.department} onChange={set("department")} /></Field>
-        </div>
-        <Field label="Manager's email" hint="Leave empty if they report to no one in the app."><Input type="email" value={f.managerEmail} onChange={set("managerEmail")} /></Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Joining date"><Input type="date" required value={f.joiningDate} onChange={set("joiningDate")} /></Field>
-          <Field label="Probation ends"><Input type="date" value={f.probationEndDate} onChange={set("probationEndDate")} /></Field>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Employment">
-            <Select value={f.employmentType} onChange={set("employmentType")}>
+    <>
+      <Head crumb={<><Link to="/admin/employees">Employees</Link> › Add employee</>} title="Add employee" sub="Only job details. They fill in personal details themselves." />
+      <form className="panel" onSubmit={(e) => { e.preventDefault(); save.mutate(); }} noValidate>
+        <div className="grid2">
+          <Field label="Full name" required htmlFor="n" error={fieldErr("name")}><input id="n" className="in" value={f.name} onChange={(e) => up("name", e.target.value)} placeholder="Riya Sharma" /></Field>
+          <Field label="Work email" required htmlFor="e" error={fieldErr("email")} hint="Must be @venanalytics.io or @venxr.tech"><input id="e" className={cx("in", fieldErr("email") && "err")} type="email" value={f.email} onChange={(e) => up("email", e.target.value)} placeholder="riya.sharma@venxr.tech" /></Field>
+          <Field label="Employee ID" htmlFor="id" hint="Created automatically"><input id="id" className="in lock" value="VNX-…" readOnly /></Field>
+          <Field label="Designation" required htmlFor="d" error={fieldErr("designation")}><input id="d" className="in" value={f.designation} onChange={(e) => up("designation", e.target.value)} placeholder="Product Designer" /></Field>
+          <Field label="Department" required htmlFor="dep" error={fieldErr("department")}>
+            <input id="dep" className="in" list="deps" value={f.department} onChange={(e) => up("department", e.target.value)} placeholder="Design" />
+            <datalist id="deps">{(depts.data?.departments ?? []).map((d) => <option key={d} value={d} />)}</datalist>
+          </Field>
+          <Field label="Reporting manager" htmlFor="m" error={fieldErr("managerEmail")} hint="Without one, their requests go to HR.">
+            <select id="m" className="in" value={f.managerEmail} onChange={(e) => up("managerEmail", e.target.value)}>
+              <option value="">No manager</option>
+              {(managers.data?.people ?? []).map((p) => <option key={p.id} value={p.email}>{p.name} · {p.designation}</option>)}
+            </select>
+          </Field>
+          <Field label="Date of joining" required htmlFor="j" error={fieldErr("joiningDate")}><input id="j" className="in" type="date" value={f.joiningDate} onChange={(e) => up("joiningDate", e.target.value)} /></Field>
+          <Field label="Employment type" required htmlFor="t">
+            <select id="t" className="in" value={f.employmentType} onChange={(e) => up("employmentType", e.target.value as EmploymentType)}>
               {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{EMPLOYMENT_LABELS[t]}</option>)}
-            </Select>
+            </select>
           </Field>
-          <Field label="Gender">
-            <Select value={f.gender} onChange={set("gender")}>
-              <option value="">Not set</option>
+          <Field label="Probation ends" htmlFor="p" hint="1 leave day a month until this date, then 2."><input id="p" className="in" type="date" value={f.probationEndDate} onChange={(e) => up("probationEndDate", e.target.value)} /></Field>
+          <Field label="Gender" htmlFor="g" hint="They can set it themselves during setup.">
+            <select id="g" className="in" value={f.gender} onChange={(e) => up("gender", e.target.value as Gender | "")}>
+              <option value="">Let them choose</option>
               {GENDERS.map((g) => <option key={g} value={g}>{GENDER_LABELS[g]}</option>)}
-            </Select>
+            </select>
+          </Field>
+          <Field label="Leave balance today" htmlFor="lb" hint="Optional. From your current sheet; whole or half days." error={fieldErr("leaveBalanceToday")}><input id="lb" className="in" inputMode="decimal" value={f.leaveBalanceToday} onChange={(e) => up("leaveBalanceToday", e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Leave empty to start from joining" /></Field>
+          <Field label="Role" required htmlFor="r" hint="Manager access turns on by itself once someone reports to them.">
+            <select id="r" className="in" value={f.role} onChange={(e) => up("role", e.target.value as Form["role"])} disabled={!me.isSuperadmin}>
+              <option value="employee">Employee</option>
+              {me.isSuperadmin && <option value="hr">HR admin</option>}
+              {me.isSuperadmin && <option value="superadmin">Super-admin</option>}
+            </select>
           </Field>
         </div>
-        {me.isSuperadmin && (
-          <Field label="Access level">
-            <Select value={f.role} onChange={set("role")}>
-              <option value="employee">Employee (manager powers come from reporting lines)</option>
-              <option value="hr">HR admin</option>
-              <option value="superadmin">Super-admin</option>
-            </Select>
-          </Field>
-        )}
-        <label className="flex items-center gap-3 text-sm text-navy">
-          <input type="checkbox" checked={f.isFinance} onChange={set("isFinance")} className="h-5 w-5 accent-navy" />
-          Gives finance clearance at offboarding
+        <label className="r8" style={{ cursor: "pointer" }}>
+          <input type="checkbox" checked={f.isFinance} onChange={(e) => up("isFinance", e.target.checked)} style={{ width: 20, height: 20 }} />
+          <span className="p"><span className="b">Finance user.</span> Signs off finance clearance when people leave.</span>
         </label>
-        <ErrorNote error={save.error} />
-        <Button full type="submit" loading={save.isPending}>{employee ? "Save" : "Add employee"}</Button>
+        <Banner tone="info" icon="mail"><p className="p">We'll email an invite to {f.email || "their work email"}. They sign in with a code and finish their profile in 3 steps.</p></Banner>
+        {err && !fieldErr("email") && !fieldErr("managerEmail") && <ErrorText error={err} />}
+        <div className="r8" style={{ justifyContent: "flex-end" }}>
+          {missing > 0 && <p className="errt" style={{ marginRight: "auto" }}><Icon name="warn" size="s" />Fill {missing} required {missing === 1 ? "field" : "fields"} to continue</p>}
+          <Link to="/admin/employees" className="btn sec" style={{ width: "auto" }}>Cancel</Link>
+          <button className="btn" style={{ width: "auto" }} disabled={missing > 0 || save.isPending}>{save.isPending ? <Spinner white /> : <Icon name="mail" />}Add and send invite</button>
+        </div>
       </form>
-    </Sheet>
+    </>
   );
 }
 
-export function EmployeeDetail() {
-  const { id } = useParams();
+// CSV import -----------------------------------------------------------------------------
+
+interface ImportResult {
+  total: number;
+  ready: number;
+  created: number;
+  updated: number;
+  failed: number;
+  dryRun: boolean;
+  errors: { row: number; email: string; name: string; column: string; reason: string; fix: string }[];
+}
+
+export function ImportCsv() {
   const qc = useQueryClient();
   const toast = useToast();
-  const q = useQuery({ queryKey: ["hr-employee", id], queryFn: () => api<any>(`/hr/employees/${id}`) });
-  const manager = useQuery({ queryKey: ["person", q.data?.managerId], queryFn: () => api<any>(`/people/${q.data.managerId}`), enabled: Boolean(q.data?.managerId) });
-  const [editing, setEditing] = useState(false);
-  const [code, setCode] = useState<string | null>(null);
-  const [delta, setDelta] = useState("");
-  const [reason, setReason] = useState("");
-
-  const loginCode = useMutation({ mutationFn: () => api<{ code: string }>(`/hr/employees/${id}/login-code`, { body: {} }), onSuccess: (r) => setCode(r.code) });
-  const adjust = useMutation({
-    mutationFn: () => api(`/hr/employees/${id}/balance-adjust`, { body: { delta: Number(delta), reason } }),
-    onSuccess: () => {
-      toast("Balance updated");
-      setDelta("");
-      setReason("");
-      qc.invalidateQueries({ queryKey: ["hr-employee", id] });
+  const navigate = useNavigate();
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ImportResult | null>(null);
+  const [at, setAt] = useState<Date | null>(null);
+  const send = (dryRun: boolean) => {
+    const form = new FormData();
+    form.append("file", file!);
+    return api<ImportResult>(`/hr/employees/import${dryRun ? "?dryRun=1" : ""}`, { form });
+  };
+  const check = useMutation({ mutationFn: () => send(true), onSuccess: (r) => { setPreview(r); setAt(new Date()); } });
+  const run = useMutation({
+    mutationFn: () => send(false),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["hr-employees"] });
+      qc.invalidateQueries({ queryKey: ["hr-summary"] });
+      toast({ text: `Imported ${r.created} new and updated ${r.updated}. Invites are on their way.`, wide: true });
+      navigate("/admin/employees");
     },
   });
+  useEffect(() => {
+    if (file) check.mutate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+
+  function errorReport() {
+    if (!preview) return;
+    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = ["row,name,email,column,problem,how_to_fix", ...preview.errors.map((e) => [e.row, e.name, e.email, e.column, e.reason, e.fix].map(esc).join(","))].join("\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "venxr-import-errors.csv";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+
+  return (
+    <>
+      <Head
+        crumb={<><Link to="/admin/employees">Employees</Link> › Upload CSV</>}
+        title="Upload CSV"
+        sub="Columns: full_name, work_email, designation, department, manager_email, date_of_joining, employment_type, gender, probation_end_date, leave_balance_today, is_finance. Existing emails are updated."
+        actions={<button className="btn sec" style={{ width: "auto" }} onClick={() => downloadCsv("/hr/employees/template.csv", "venxr-employees-template.csv")}><Icon name="download" />Download template</button>}
+      />
+      <section className="panel">
+        <div className="row">
+          <span className="ico m"><Icon name="file" /></span>
+          <div className="col" style={{ gap: 0, flex: 1 }}>
+            <p className="p b">{file ? file.name : "No file chosen"}</p>
+            <p className="s">{preview && at ? `${preview.total} rows · uploaded ${ago(at.toISOString())}` : "CSV up to 5 MB"}</p>
+          </div>
+          <label className="btn sm sec" style={{ width: "auto", cursor: "pointer" }}>
+            {check.isPending ? <Spinner /> : <Icon name="upload" size="s" />}{file ? "Replace file" : "Choose file"}
+            <input type="file" accept=".csv,text/csv" className="sr" onChange={(e) => { setPreview(null); setFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+          </label>
+        </div>
+        <ErrorText error={check.error} />
+      </section>
+      {preview && (
+        <>
+          {preview.ready > 0 && <Banner tone="ok"><p className="p b">{preview.ready} {preview.ready === 1 ? "row is" : "rows are"} ready to import</p></Banner>}
+          {preview.errors.length > 0 && (
+            <>
+              <Banner tone="bad"><p className="p"><span className="b">{preview.failed} {preview.failed === 1 ? "row has" : "rows have"} errors.</span> They won't be imported.</p></Banner>
+              <h2 className="t2">Fix these rows</h2>
+              <div className="tw">
+                <table className="t">
+                  <thead><tr><th>Row</th><th>Name</th><th>Column</th><th>Problem</th><th>How to fix</th></tr></thead>
+                  <tbody>
+                    {preview.errors.map((e, i) => (
+                      <tr key={i}>
+                        <td><Status tone="bad">Row {e.row}</Status></td>
+                        <td>{e.name || e.email || "–"}</td>
+                        <td className="b">{e.column}</td>
+                        <td>{e.reason}</td>
+                        <td>{e.fix}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="s" style={{ fontSize: 14 }}>Fix them in your file and upload again, or import the {preview.ready} good rows now and add the rest later.</p>
+            </>
+          )}
+          <ErrorText error={run.error} />
+          <div className="r8" style={{ justifyContent: "flex-end" }}>
+            {preview.errors.length > 0 && <button className="btn sec" style={{ width: "auto", marginRight: "auto" }} onClick={errorReport}><Icon name="download" />Download error report</button>}
+            <Link to="/admin/employees" className="btn sec" style={{ width: "auto" }}>Cancel</Link>
+            <button className="btn" style={{ width: "auto" }} disabled={preview.ready === 0 || run.isPending} onClick={() => run.mutate()}>{run.isPending ? <Spinner white /> : null}Import {preview.ready} {preview.ready === 1 ? "employee" : "employees"}</button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+// One employee -------------------------------------------------------------------------------
+
+export function EmployeeDetail() {
+  const { id } = useParams();
+  const me = useMe();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const q = useQuery({ queryKey: ["hr-employee", id], queryFn: () => api<any>(`/hr/employees/${id}`) });
+  const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers") });
+  const [edit, setEdit] = useState<any | null>(null);
+  const [delta, setDelta] = useState("");
+  const [why, setWhy] = useState("");
+  const [code, setCode] = useState<string | null>(null);
+  const [lwd, setLwd] = useState(addDays(todayIST(), 30));
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["hr-employee", id] });
+    qc.invalidateQueries({ queryKey: ["hr-employees"] });
+    qc.invalidateQueries({ queryKey: ["hr-summary"] });
+  };
+
+  const save = useMutation({
+    mutationFn: () => api(`/hr/employees/${id}`, { method: "PATCH", body: edit }),
+    onSuccess: () => { refresh(); setEdit(null); toast({ text: "Saved" }); },
+  });
+  const adjust = useMutation({
+    mutationFn: () => api(`/hr/employees/${id}/balance-adjust`, { body: { delta: Number(delta), reason: why.trim() } }),
+    onSuccess: () => { refresh(); setDelta(""); setWhy(""); toast({ text: "Balance adjusted" }); },
+  });
+  const loginCode = useMutation({ mutationFn: () => api<{ code: string }>(`/hr/employees/${id}/login-code`, { body: {} }), onSuccess: (r) => setCode(r.code) });
+  const invite = useMutation({
+    mutationFn: () => api<{ sent: boolean; kind: string }>(`/hr/employees/${id}/invite`, { body: {} }),
+    onSuccess: (r) => { refresh(); toast({ text: r.kind === "reminder" ? "Reminder sent" : "Invite sent" }); },
+  });
+  const role = useMutation({
+    mutationFn: (r: string) => api(`/admin/users/${id}/role`, { method: "PATCH", body: { role: r } }),
+    onSuccess: () => { refresh(); toast({ text: "Role changed" }); },
+  });
   const offboard = useMutation({
-    mutationFn: (status: "offboarded" | "active") => api(`/hr/employees/${id}`, { method: "PATCH", body: { status } }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["hr-employee", id] }),
+    mutationFn: () => api(`/hr/offboarding/${id}`, { body: { lastWorkingDay: lwd } }),
+    onSuccess: () => { refresh(); navigate(`/admin/offboarding/${id}`); },
   });
 
-  const p = q.data;
+  if (q.isPending) return <Skeleton h={480} />;
+  if (q.error) return <ErrorText error={q.error} />;
+  const e = q.data;
+  const b = e.balance;
+  const self = e.id === me.id;
+  const canEdit = e.role !== "superadmin" || me.isSuperadmin;
+
   return (
-    <Page title={p?.name ?? "Employee"} back>
-      {q.isPending ? (
-        <Skeleton className="h-64" />
-      ) : q.error ? (
-        <ErrorNote error={q.error} />
-      ) : (
-        <div className="space-y-4">
-          <Card className="flex items-center gap-3">
-            <Avatar name={p.name} url={p.photoUrl} size={56} />
-            <div className="flex-1">
-              <p className="font-heading font-bold text-navy">{p.name}</p>
-              <p className="text-xs text-muted">{p.designation} · {p.department}</p>
-              <p className="text-xs text-muted">{p.email}</p>
-            </div>
-            <Chip tone={ONBOARDING[p.onboardingStatus].tone}>{ONBOARDING[p.onboardingStatus].label}</Chip>
-          </Card>
-          <div className="grid grid-cols-2 gap-3">
-            <Button variant="secondary" onClick={() => setEditing(true)}>Edit details</Button>
-            <Button variant="secondary" loading={loginCode.isPending} onClick={() => loginCode.mutate()}>
-              <KeyRound size={16} /> Login code
-            </Button>
+    <>
+      <p className="crumb"><Link to="/admin/employees">Employees</Link> › {e.name}</p>
+      <div className="head">
+        <div className="row" style={{ gap: 16 }}>
+          <Avatar name={e.name} photoUrl={e.photoUrl} size="lg" />
+          <div className="col" style={{ gap: 4 }}>
+            <div className="r8"><h1 className="t1">{e.name}</h1>{e.status === "offboarded" ? <Status tone="gry">Offboarded</Status> : <Status tone={ONBOARDING[e.onboardingStatus]![0]}>{ONBOARDING[e.onboardingStatus]![1]}</Status>}</div>
+            <p className="s" style={{ fontSize: 14 }}>{e.designation} · {e.department}{e.managerName ? ` · reports to ${e.managerName}` : ""} · {e.employeeCode}</p>
           </div>
-          {code && (
-            <div className="rounded-2xl bg-navy p-4 text-center text-white">
-              <p className="text-xs text-sky">Read this out. It works for 10 minutes.</p>
-              <p className="mt-1 font-heading text-4xl font-bold tracking-[0.3em]">{code}</p>
-            </div>
-          )}
-          <ErrorNote error={loginCode.error} />
+        </div>
+        {canEdit && e.status === "active" && !edit && (
+          <div className="r8">
+            {e.onboardingStatus !== "complete" && <button className="btn sec" style={{ width: "auto" }} disabled={invite.isPending} onClick={() => invite.mutate()}><Icon name="mail" />{e.onboardingStatus === "invited" ? "Resend invite" : "Send reminder"}</button>}
+            <button className="btn" style={{ width: "auto" }} onClick={() => setEdit({ name: e.name, email: e.email, designation: e.designation, department: e.department, managerEmail: managers.data?.people.find((p) => p.id === e.managerId)?.email ?? "", joiningDate: e.joiningDate, employmentType: e.employmentType, probationEndDate: e.probationEndDate ?? "", gender: e.gender ?? "", isFinance: e.isFinance })}><Icon name="edit" />Edit</button>
+          </div>
+        )}
+      </div>
 
-          <Card>
-            <p className="text-sm font-medium text-navy">Leave balance</p>
-            <p className="font-heading text-3xl font-bold text-navy">{p.balance.balance}</p>
-            <p className="text-xs text-muted">
-              Earned {p.balance.credited} · carried {p.balance.carriedOver} · used {p.balance.used} · pending {p.balance.held} · HR changes {p.balance.adjustments}
-            </p>
-            <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); adjust.mutate(); }}>
-              <div className="grid grid-cols-3 gap-2">
-                <Input type="number" step="0.5" required placeholder="+1 or -2" value={delta} onChange={(e) => setDelta(e.target.value)} aria-label="Days to add or remove" />
-                <Input className="col-span-2" required minLength={3} placeholder="Reason, e.g. leave taken before the app" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason" />
-              </div>
-              <ErrorNote error={adjust.error} />
-              <Button size="sm" variant="secondary" type="submit" loading={adjust.isPending}>Adjust balance</Button>
-            </form>
-            {p.adjustments.length > 0 && (
-              <ul className="mt-3 space-y-1 text-xs text-muted">
-                {p.adjustments.map((a: any, i: number) => (
-                  <li key={i}>{a.delta > 0 ? "+" : ""}{a.delta} · {a.reason} · {a.byName}, {ago(a.createdAt)}</li>
-                ))}
-              </ul>
+      {edit ? (
+        <form className="panel" onSubmit={(ev) => { ev.preventDefault(); save.mutate(); }}>
+          <h2 className="t2">Edit job details</h2>
+          <div className="grid2">
+            <Field label="Full name" htmlFor="en"><input id="en" className="in" value={edit.name} onChange={(ev) => setEdit({ ...edit, name: ev.target.value })} /></Field>
+            <Field label="Work email" htmlFor="ee"><input id="ee" className="in" value={edit.email} onChange={(ev) => setEdit({ ...edit, email: ev.target.value })} /></Field>
+            <Field label="Designation" htmlFor="ed"><input id="ed" className="in" value={edit.designation} onChange={(ev) => setEdit({ ...edit, designation: ev.target.value })} /></Field>
+            <Field label="Department" htmlFor="ep"><input id="ep" className="in" value={edit.department} onChange={(ev) => setEdit({ ...edit, department: ev.target.value })} /></Field>
+            <Field label="Reporting manager" htmlFor="em">
+              <select id="em" className="in" value={edit.managerEmail} onChange={(ev) => setEdit({ ...edit, managerEmail: ev.target.value })}>
+                <option value="">No manager</option>
+                {(managers.data?.people ?? []).filter((p) => p.id !== e.id).map((p) => <option key={p.id} value={p.email}>{p.name} · {p.designation}</option>)}
+              </select>
+            </Field>
+            <Field label="Date of joining" htmlFor="ej"><input id="ej" type="date" className="in" value={edit.joiningDate} onChange={(ev) => setEdit({ ...edit, joiningDate: ev.target.value })} /></Field>
+            <Field label="Employment type" htmlFor="et">
+              <select id="et" className="in" value={edit.employmentType} onChange={(ev) => setEdit({ ...edit, employmentType: ev.target.value })}>
+                {EMPLOYMENT_TYPES.map((t) => <option key={t} value={t}>{EMPLOYMENT_LABELS[t]}</option>)}
+              </select>
+            </Field>
+            <Field label="Probation ends" htmlFor="epr"><input id="epr" type="date" className="in" value={edit.probationEndDate} onChange={(ev) => setEdit({ ...edit, probationEndDate: ev.target.value })} /></Field>
+            <Field label="Gender" htmlFor="eg">
+              <select id="eg" className="in" value={edit.gender} onChange={(ev) => setEdit({ ...edit, gender: ev.target.value })}>
+                <option value="">Not set</option>
+                {GENDERS.map((g) => <option key={g} value={g}>{GENDER_LABELS[g]}</option>)}
+              </select>
+            </Field>
+          </div>
+          <label className="r8"><input type="checkbox" checked={edit.isFinance} onChange={(ev) => setEdit({ ...edit, isFinance: ev.target.checked })} style={{ width: 20, height: 20 }} /><span className="p">Finance user (signs off finance clearance)</span></label>
+          <ErrorText error={save.error} />
+          <div className="r8" style={{ justifyContent: "flex-end" }}>
+            <button type="button" className="btn sec" style={{ width: "auto" }} onClick={() => setEdit(null)}>Cancel</button>
+            <button className="btn" style={{ width: "auto" }} disabled={save.isPending}>{save.isPending ? <Spinner white /> : null}Save changes</button>
+          </div>
+        </form>
+      ) : (
+        <div className="grid2">
+          <section className="panel">
+            <h2 className="t2">Job</h2>
+            {[
+              ["Work email", e.email],
+              ["Employee ID", e.employeeCode],
+              ["Employment type", EMPLOYMENT_LABELS[e.employmentType as EmploymentType] ?? e.employmentType],
+              ["Joined", longYearDate(e.joiningDate)],
+              ["Probation ends", e.probationEndDate ? longYearDate(e.probationEndDate) : "–"],
+              ["Role", e.role === "superadmin" ? "Super-admin" : e.role === "hr" ? "HR admin" : "Employee"],
+              ["Finance user", e.isFinance ? "Yes" : "No"],
+            ].map(([k, v]) => (
+              <div key={k} className="r8 sp" style={{ borderBottom: "1px solid var(--lavender)", paddingBottom: 8 }}><span className="s">{k}</span><span className="p">{v}</span></div>
+            ))}
+            {me.isSuperadmin && !self && e.status === "active" && (
+              <Field label="Change role" htmlFor="rc" hint="HR admins manage employees. Super-admins also manage locations and admins.">
+                <select id="rc" className="in" value={e.role} disabled={role.isPending} onChange={(ev) => role.mutate(ev.target.value)}>
+                  <option value="employee">Employee</option>
+                  <option value="hr">HR admin</option>
+                  <option value="superadmin">Super-admin</option>
+                </select>
+              </Field>
             )}
-          </Card>
-
-          <Card>
-            <p className="text-sm font-medium text-navy">Details</p>
-            <dl className="mt-2 grid grid-cols-2 gap-y-1 text-sm">
-              <dt className="text-muted">Manager</dt><dd className="text-navy">{p.managerName ?? "None (requests go to HR)"}</dd>
-              <dt className="text-muted">Joined</dt><dd className="text-navy">{shortDate(p.joiningDate)} {p.joiningDate.slice(0, 4)}</dd>
-              <dt className="text-muted">Probation ends</dt><dd className="text-navy">{p.probationEndDate ? `${shortDate(p.probationEndDate)} ${p.probationEndDate.slice(0, 4)}` : "Not on probation"}</dd>
-              <dt className="text-muted">Gender</dt><dd className="text-navy">{p.gender ? GENDER_LABELS[p.gender as keyof typeof GENDER_LABELS] : "Not set"}</dd>
-              <dt className="text-muted">Access</dt><dd className="text-navy">{p.role === "superadmin" ? "Super-admin" : p.role === "hr" ? "HR admin" : "Employee"}</dd>
-            </dl>
-          </Card>
-
-          {p.status === "active" ? (
-            <Button variant="danger" full loading={offboard.isPending} onClick={() => confirm(`Offboard ${p.name}? They'll be logged out and pending requests cancelled.`) && offboard.mutate("offboarded")}>
-              Offboard
-            </Button>
-          ) : (
-            <Button variant="secondary" full loading={offboard.isPending} onClick={() => offboard.mutate("active")}>
-              Reactivate
-            </Button>
+            <ErrorText error={role.error} />
+          </section>
+          <section className="panel">
+            <h2 className="t2">Personal · set by them</h2>
+            {[
+              ["Phone", e.phone],
+              ["Personal email", e.personalEmail],
+              ["Gender", e.gender ? GENDER_LABELS[e.gender as Gender] : null],
+              ["Emergency contact", e.emergencyName ? `${e.emergencyName} (${e.emergencyRelation}) · ${e.emergencyPhone}` : null],
+            ].map(([k, v]) => (
+              <div key={k} className="r8 sp" style={{ borderBottom: "1px solid var(--lavender)", paddingBottom: 8 }}><span className="s">{k}</span><span className="p">{v ?? <span className="muted">Not added</span>}</span></div>
+            ))}
+          </section>
+          <section className="panel">
+            <h2 className="t2">Leave balance · {b.available} available</h2>
+            <p className="s" style={{ fontSize: 14 }}>Earned {b.credited} · carried {b.carriedOver} · used {b.used} · held {b.held}{b.adjustments ? ` · HR ${b.adjustments > 0 ? "+" : ""}${b.adjustments}` : ""}</p>
+            {e.status === "active" && canEdit && (
+              <form className="col" style={{ gap: 8 }} onSubmit={(ev) => { ev.preventDefault(); adjust.mutate(); }}>
+                <div className="row" style={{ gap: 8 }}>
+                  <input className="in" style={{ width: 120, flex: "none" }} inputMode="decimal" placeholder="+1 or -0.5" aria-label="Days to add or remove" value={delta} onChange={(ev) => setDelta(ev.target.value.replace(/[^0-9.+-]/g, ""))} />
+                  <input className="in" placeholder="Reason, e.g. comp-off for 6 Dec" aria-label="Reason" value={why} onChange={(ev) => setWhy(ev.target.value)} />
+                </div>
+                <ErrorText error={adjust.error} />
+                <button className="btn sm sec" style={{ width: "auto", alignSelf: "flex-start" }} disabled={!delta || Number(delta) === 0 || why.trim().length < 3 || adjust.isPending}>Adjust balance</button>
+              </form>
+            )}
+            {e.adjustments.length > 0 && (
+              <div className="col" style={{ gap: 4 }}>
+                {e.adjustments.slice(0, 5).map((a: any, i: number) => (
+                  <p key={i} className="s">{a.delta > 0 ? "+" : ""}{a.delta} · {a.reason} · {a.byName}, {ago(a.createdAt)}</p>
+                ))}
+              </div>
+            )}
+          </section>
+          {e.status === "active" && !self && canEdit && (
+            <section className="panel">
+              <h2 className="t2">Sign-in help</h2>
+              <p className="s" style={{ fontSize: 14 }}>If their email code isn't arriving, show a one-time code here and read it to them. It works for 10 minutes.</p>
+              {code ? <p className="t1" style={{ letterSpacing: 8 }} aria-live="polite">{code}</p> : <button className="btn sm sec" style={{ width: "auto", alignSelf: "flex-start" }} disabled={loginCode.isPending} onClick={() => loginCode.mutate()}><Icon name="lock" size="s" />Show login code</button>}
+              <ErrorText error={loginCode.error} />
+            </section>
           )}
-          <ErrorNote error={offboard.error} />
-          <EmployeeSheet open={editing} onClose={() => setEditing(false)} employee={{ ...p, managerEmail: manager.data?.email ?? "" }} />
+          {e.status === "active" && !self && canEdit && (
+            <section className="panel">
+              <h2 className="t2">Offboarding</h2>
+              <p className="s" style={{ fontSize: 14 }}>Starts the 3 clearances (HR, manager, finance). Their access ends only when you complete it.</p>
+              <Field label="Last working day" htmlFor="lwd"><input id="lwd" type="date" className="in" value={lwd} min={addDays(todayIST(), -30)} onChange={(ev) => setLwd(ev.target.value)} /></Field>
+              <ErrorText error={offboard.error} />
+              <button className="btn sm danger" style={{ width: "auto", alignSelf: "flex-start" }} disabled={offboard.isPending} onClick={() => offboard.mutate()}><Icon name="flag" size="s" />Start offboarding</button>
+            </section>
+          )}
         </div>
       )}
-    </Page>
+      <p className="s">Updated {e.updatedAt ? ago(e.updatedAt) : "–"}</p>
+    </>
   );
 }

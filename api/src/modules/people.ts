@@ -17,12 +17,13 @@ export const peopleRouter = Router();
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
-const PROFILE_COLUMNS = `u.id, u.email, u.name, u.designation, u.department, u.role, u.is_finance AS "isFinance",
+const PROFILE_COLUMNS = `u.id, u.email, u.employee_code AS "employeeCode", u.name, u.designation, u.department, u.role, u.is_finance AS "isFinance",
   u.employment_type AS "employmentType", u.joining_date AS "joiningDate", u.probation_end_date AS "probationEndDate",
   u.gender, u.phone, u.personal_email AS "personalEmail", u.emergency_name AS "emergencyName",
   u.emergency_relation AS "emergencyRelation", u.emergency_phone AS "emergencyPhone",
   u.photo_file_id AS "photoId", u.onboarding_status AS "onboardingStatus", u.status,
-  u.manager_id AS "managerId", m.name AS "managerName", m.designation AS "managerDesignation"`;
+  u.manager_id AS "managerId", m.name AS "managerName", m.designation AS "managerDesignation",
+  u.last_working_day AS "lastWorkingDay", u.updated_at AS "updatedAt"`;
 
 export async function loadProfile(id: string) {
   const row = await one(`SELECT ${PROFILE_COLUMNS} FROM users u LEFT JOIN users m ON m.id = u.manager_id WHERE u.id = $1`, [id]);

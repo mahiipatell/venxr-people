@@ -1,0 +1,204 @@
+// Approvals (design: M01, M02). Approve shows an Undo toast; the decision is sent when the
+// toast closes (5 s), or straight away if the manager leaves the screen.
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, fileUrl } from "../lib/api";
+import { dayList, dayRange, days, longYearDate } from "../lib/format";
+import { Avatar, Banner, EmptyState, Field, Icon, Sheet, Skeleton, Spinner, TopBar, cx, useToast } from "../components/kit";
+
+type Filter = "all" | "leave" | "wfh";
+const UNDO_MS = 5000;
+
+const path = (item: any, action: "approve" | "reject") => `/approvals/${item.kind === "leave" ? "leave" : "day"}/${item.id}/${action}`;
+const firstName = (n: string) => n.split(" ")[0];
+const what = (item: any) => (item.kind === "leave" ? `${item.typeName.toLowerCase()} leave` : item.label.replace(/^Women's health.*$/, "WFH"));
+
+export default function Approvals() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ items: any[] }>("/approvals"), refetchInterval: 30_000 });
+  const tasks = useQuery({ queryKey: ["offboarding-tasks"], queryFn: () => api<{ tasks: any[] }>("/offboarding/tasks") });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [failed, setFailed] = useState<{ item: any; message: string } | null>(null);
+  const [rejecting, setRejecting] = useState<any | null>(null);
+  const timers = useRef(new Map<string, { timer: number; send: () => void }>());
+
+  const keyOf = (i: any) => `${i.kind}-${i.id}`;
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ["approvals"] });
+    qc.invalidateQueries({ queryKey: ["team-calendar"] });
+  };
+
+  // Leaving the screen sends anything still waiting out its undo window.
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const { timer, send } of pending.values()) {
+        window.clearTimeout(timer);
+        send();
+      }
+      pending.clear();
+    };
+  }, []);
+
+  function approve(item: any) {
+    const key = keyOf(item);
+    setFailed(null);
+    setHidden((h) => new Set(h).add(key));
+    const send = () => {
+      timers.current.delete(key);
+      api(path(item, "approve"), { body: { comment: "" } })
+        .then(refresh)
+        .catch((e) => {
+          setHidden((h) => {
+            const n = new Set(h);
+            n.delete(key);
+            return n;
+          });
+          setFailed({ item, message: e.message });
+        });
+    };
+    const timer = window.setTimeout(send, UNDO_MS);
+    timers.current.set(key, { timer, send });
+    toast({
+      text: `Approved ${firstName(item.userName)}'s ${what(item)}`,
+      ms: UNDO_MS,
+      wide: true,
+      undo: () => {
+        window.clearTimeout(timer);
+        timers.current.delete(key);
+        setHidden((h) => {
+          const n = new Set(h);
+          n.delete(key);
+          return n;
+        });
+      },
+    });
+  }
+
+  const reject = useMutation({
+    mutationFn: ({ item, comment }: { item: any; comment: string }) => api(path(item, "reject"), { body: { comment } }),
+    onSuccess: (_d, { item }) => {
+      setRejecting(null);
+      toast({ text: `Rejected ${firstName(item.userName)}'s ${what(item)}` });
+      refresh();
+    },
+  });
+
+  const items = (q.data?.items ?? []).filter((i) => !hidden.has(keyOf(i)));
+  const leaveCount = items.filter((i) => i.kind === "leave").length;
+  const shown = items.filter((i) => filter === "all" || (filter === "leave" ? i.kind === "leave" : i.kind !== "leave"));
+
+  return (
+    <>
+      <TopBar title="Approvals" sub={q.data ? (items.length ? `${items.length} waiting for you` : "Nothing waiting") : " "} />
+      <main className="bd pb">
+        {failed && (
+          <Banner tone="bad" role="alert">
+            <p className="p"><span className="b">Approve didn't go through.</span> {firstName(failed.item.userName)}'s {what(failed.item)} is still pending. {failed.message}</p>
+            <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => approve(failed.item)}><Icon name="retry" size="s" />Retry approve</button>
+          </Banner>
+        )}
+        {(tasks.data?.tasks ?? []).map((t) => <ClearanceCard key={`${t.userId}-${t.kind}`} task={t} />)}
+
+        {q.isPending ? (
+          <><Skeleton h={200} /><Skeleton h={200} /></>
+        ) : q.error ? (
+          <EmptyState icon="warn" tone="bad" title="Couldn't load approvals" body="Check your internet connection and try again.">
+            <button className="btn" style={{ width: "auto" }} onClick={() => q.refetch()}><Icon name="retry" />Try again</button>
+          </EmptyState>
+        ) : items.length === 0 ? (
+          <EmptyState icon="check" tone="ok" title="You're all caught up" body="New leave and WFH requests from your team land here. Missed check-outs go to HR. We'll notify you.">
+            <Link to="/team" className="btn sec" style={{ width: "auto" }}>See team today</Link>
+          </EmptyState>
+        ) : (
+          <>
+            <div className="r8 wrap" role="radiogroup" aria-label="Filter">
+              {([["all", `All ${items.length}`], ["leave", `Leave ${leaveCount}`], ["wfh", `WFH ${items.length - leaveCount}`]] as [Filter, string][]).map(([f, l]) => (
+                <button key={f} role="radio" aria-checked={filter === f} className={cx("chip", filter === f && "sel")} onClick={() => setFilter(f)}>{l}</button>
+              ))}
+            </div>
+            {shown.map((item) => (
+              <article key={keyOf(item)} className="card" style={{ padding: 16, gap: 16 }}>
+                <div className="row">
+                  <Avatar name={item.userName} photoUrl={item.photoUrl} />
+                  <div className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
+                    <p className="p b">{item.userName}</p>
+                    <p className="s">{item.designation}</p>
+                  </div>
+                  {item.hrQueue && <span className="st lil">HR queue</span>}
+                </div>
+                <div className="col" style={{ gap: 0 }}>
+                  <p className="p b r8">
+                    <Icon name={item.kind === "leave" ? "cal" : item.kind === "on_duty" ? "briefcase" : "home"} size="s" />
+                    {item.kind === "leave" ? `${item.typeName} leave · ${item.half !== "none" ? "half day" : days(item.days)}` : `${item.label} · ${days(item.dates.length)}`}
+                  </p>
+                  <p className="s">{item.kind === "leave" ? dayRange(item.startDate, item.endDate) : dayList(item.dates)}</p>
+                  {item.kind === "leave" && <p className="s">Balance {item.balance} left · {Math.round((item.balance - item.days) * 10) / 10} after this</p>}
+                </div>
+                {item.reason && <blockquote className="quote">{item.reason}</blockquote>}
+                {item.documentUrl && <a className="lnk" href={fileUrl(item.documentUrl)!} target="_blank" rel="noreferrer"><Icon name="file" size="s" /> Medical certificate</a>}
+                {item.documentNeeded && (
+                  <p className={item.documentOverdue ? "errt" : "hint"}>
+                    <Icon name={item.documentOverdue ? "warn" : "info"} size="s" />
+                    {item.documentOverdue ? "Medical certificate overdue (2-day window passed)." : `Certificate not added yet. Due ${longYearDate(item.documentDueDate)}.`}
+                  </p>
+                )}
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="btn sm no" style={{ flex: 1 }} onClick={() => { reject.reset(); setRejecting(item); }}><Icon name="x" size="s" />Reject</button>
+                  <button className="btn sm ok" style={{ flex: 1 }} onClick={() => approve(item)}><Icon name="check" size="s" />Approve</button>
+                </div>
+              </article>
+            ))}
+          </>
+        )}
+      </main>
+      {rejecting && <RejectSheet item={rejecting} busy={reject.isPending} error={reject.error} onClose={() => setRejecting(null)} onReject={(comment) => reject.mutate({ item: rejecting, comment })} />}
+    </>
+  );
+}
+
+function RejectSheet({ item, busy, error, onClose, onReject }: { item: any; busy: boolean; error: Error | null; onClose: () => void; onReject: (c: string) => void }) {
+  const [comment, setComment] = useState("");
+  return (
+    <Sheet title={`Reject ${firstName(item.userName)}'s ${what(item)}?`} onClose={onClose}>
+      <p className="s" style={{ marginTop: -8 }}>{item.kind === "leave" ? dayRange(item.startDate, item.endDate) : dayList(item.dates)}</p>
+      <form className="col" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); onReject(comment.trim()); }}>
+        <Field label="Why?" required htmlFor="why" hint={`${firstName(item.userName)} sees this comment.`}>
+          <textarea id="why" className="in" autoFocus maxLength={500} placeholder="Overlaps the client launch. Can you move it a week?" value={comment} onChange={(e) => setComment(e.target.value)} />
+        </Field>
+        {error && <p className="errt" role="alert"><Icon name="warn" size="s" />{error.message}</p>}
+        <button className="btn danger" disabled={comment.trim().length < 3 || busy}>{busy ? <Spinner /> : null}Reject request</button>
+        <button type="button" className="btn sec" onClick={onClose}>Keep it pending</button>
+      </form>
+    </Sheet>
+  );
+}
+
+function ClearanceCard({ task }: { task: any }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const clear = useMutation({
+    mutationFn: () => api(`/offboarding/${task.userId}/clear`, { body: { kind: task.kind } }),
+    onSuccess: () => {
+      toast({ text: `${task.kind === "manager" ? "Manager" : "Finance"} clearance done for ${firstName(task.name)}` });
+      qc.invalidateQueries({ queryKey: ["offboarding-tasks"] });
+    },
+  });
+  return (
+    <article className="card" style={{ padding: 16, gap: 8 }}>
+      <div className="row">
+        <span className="ico m wait"><Icon name="flag" /></span>
+        <div className="col" style={{ gap: 0, flex: 1 }}>
+          <p className="p b">{task.kind === "manager" ? "Manager" : "Finance"} clearance · {task.name}</p>
+          <p className="s">{task.designation} · last day {longYearDate(task.lastWorkingDay)}</p>
+        </div>
+      </div>
+      <p className="s">{task.kind === "manager" ? "Confirm handover is done and nothing is pending with you." : "Confirm dues, advances and reimbursements are settled."}</p>
+      {clear.error && <p className="errt"><Icon name="warn" size="s" />{clear.error.message}</p>}
+      <button className="btn sm ok" disabled={clear.isPending} onClick={() => clear.mutate()}>{clear.isPending ? <Spinner /> : <Icon name="check" size="s" />}Mark cleared</button>
+    </article>
+  );
+}

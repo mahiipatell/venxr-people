@@ -42,13 +42,22 @@ Needs Node 22+ and PostgreSQL 14+.
 ```bash
 npm install
 createdb venxr_dev
-cp api/.env.example api/.env        # then edit DATABASE_URL and SUPERADMIN_EMAIL
+cp api/.env.example api/.env        # then edit DATABASE_URL
 npm run seed -w api                  # tables + base data (leave types, holidays, policies, locations)
 npm run dev:api                      # http://localhost:4000
 npm run dev:app                      # http://localhost:5173
 ```
 
 With `DEV_SHOW_OTP=true` (development only), the login code is shown on screen instead of emailed.
+
+### Sample company (dummy data)
+
+```bash
+npm run seed:sample -w api           # 30 fictional people on @venxr.tech / @venanalytics.io + ~4 weeks of activity
+npm run seed:sample:clear -w api     # remove it
+```
+
+See [`data/sample/README.md`](data/sample/README.md) for who to log in as and which scenarios are built in (pending approvals, escalation past a manager on leave, the HR queue, a missed check-out, women's health privacy, an overdue sick certificate, onboarding states). It refuses to run when `NODE_ENV=production`.
 
 ### Seed data
 
@@ -58,18 +67,52 @@ With `DEV_SHOW_OTP=true` (development only), the login code is shown on screen i
 - Maharashtra holidays, Dec 2026 to Oct 2027 (estimated festival dates)
 - Seven HR policy templates
 - Locations: Venxr Pune office (switched off until its pin is set) and three client sites
-- The first super-admin, from `SUPERADMIN_EMAIL`
+- The first super-admin, `sahil@venxr.tech` (from `SUPERADMIN_EMAIL`)
 
 `npm run seed:demo -w api` adds a fictional 1,000-person company (`@demo.venxr.test`) for load tests; `npm run seed:demo:clear -w api` removes it. Use on a local database only.
+
+## Environment files
+
+| File | Use |
+|---|---|
+| `api/.env` | Local development. Local Postgres, `DEV_SHOW_OTP=true` (codes show on screen). No secrets. |
+| `api/.env.production.example` | Every production setting for Render. Put real values in the Render dashboard, never in git. |
+| `app/.env` | Local development: `VITE_API_URL=http://localhost:4000`. |
+| `app/.env.production.example` | Vercel build settings. These are public, so no secrets. |
+
+`DEV_SHOW_OTP` is ignored when `NODE_ENV=production`.
 
 ## Tests
 
 ```bash
-npm test                             # shared rule tests + 35 API tests (needs a local Postgres; see api/vitest.config.ts)
+npm test                             # 13 shared rule tests + 50 API tests against a real Postgres (TEST_DATABASE_URL)
 npm run loadtest -w api              # with the API running on the demo company
 ```
 
 Load test on a laptop: 200 simultaneous check-ins, all succeeded in under 0.5 s; the Home endpoint sustained ~1,000 requests/s with a 48 ms median and no errors.
+
+## Run everything with Docker
+
+```bash
+docker compose up --build                            # Postgres + API (:4000) + app (:8080)
+docker compose exec api npm run seed:sample:built    # optional: load the sample company
+```
+
+`api/Dockerfile` and `app/Dockerfile` build from the repository root. The API image runs as a non-root user, keeps only runtime dependencies, and has a health check on `/health`. The app image serves the PWA through nginx with the same caching rules as `app/vercel.json`. Set `POSTGRES_PASSWORD`, `APP_ORIGIN`, `VITE_API_URL` and the mail settings for anything beyond a laptop.
+
+## First login
+
+A fresh install has exactly one account: **`sahil@venxr.tech`**, a super-admin, created on every start if it's missing. Sahil logs in and then:
+
+1. Sets the real Pune office pin: **More → Office locations → Use my current position**.
+2. Adds people in **HR → Employees**, one at a time or by CSV (download the template on that screen).
+3. Makes Venxr's HR an HR admin or super-admin.
+
+Everyone else is added by HR inside the app. To use a different first account, set `SUPERADMIN_EMAIL` and `SUPERADMIN_NAME`.
+
+## Email domains
+
+Only Venxr work emails can be added, by form or CSV: `@venanalytics.io` and `@venxr.tech` (`ALLOWED_EMAIL_DOMAINS`, comma-separated; `*` allows any). Other addresses are rejected with a clear message, or reported as bad CSV rows.
 
 ## Deploy
 

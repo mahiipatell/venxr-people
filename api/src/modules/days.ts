@@ -15,7 +15,7 @@ import {
 } from "@venxr/shared";
 import { one, query, tx, lockUser } from "../db/pool";
 import { badRequest, conflict, forbidden } from "../lib/errors";
-import { todayIST } from "../lib/clock";
+import { now, todayIST } from "../lib/clock";
 import { parse } from "../lib/validate";
 import { notify, notifyHR } from "../lib/notify";
 import { me } from "../middleware/auth";
@@ -102,7 +102,7 @@ daysRouter.post("/", async (req, res) => {
     await client.query(
       `INSERT INTO day_requests (group_id, user_id, kind, date, reason, status, approver_id, decided_at)
        SELECT $1, $2, $3, d, $4, $5, $6, $7 FROM unnest($8::date[]) d`,
-      [groupId, user.id, input.kind, input.reason, auto ? "approved" : "pending", approverId, auto ? new Date() : null, dates],
+      [groupId, user.id, input.kind, input.reason, auto ? "approved" : "pending", approverId, auto ? now() : null, dates],
     );
 
     const when = dates.map(shortDate).join(", ");
@@ -110,12 +110,12 @@ daysRouter.post("/", async (req, res) => {
       // The manager gets the same neutral note as for any WFH day, with no reason.
       const manager = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [user.id], client);
       if (manager?.managerId) {
-        await notify(manager.managerId, `${user.name} is working from home`, when, "/team/today", client);
+        await notify(manager.managerId, `${user.name} is working from home`, when, "/team", client);
       }
     } else {
       const title = `${user.name} asked for ${DAY_LABEL[input.kind]}`;
-      if (approverId) await notify(approverId, title, when, "/team/approvals", client);
-      else await notifyHR(title, when, "/team/approvals", client);
+      if (approverId) await notify(approverId, title, when, "/approvals", client);
+      else await notifyHR(title, when, "/approvals", client);
     }
     return { groupId, status: auto ? "approved" : "pending", dates };
   });
@@ -128,7 +128,8 @@ daysRouter.get("/mine", async (req, res) => {
   const [rows, usage] = await Promise.all([
     query(
       `SELECT r.group_id AS "groupId", r.kind, r.reason, r.status, r.comment,
-              array_agg(r.date ORDER BY r.date) AS dates, min(r.created_at) AS "createdAt",
+              array_agg(r.date ORDER BY r.date) AS dates, min(r.created_at) AS "createdAt", max(r.decided_at) AS "decidedAt",
+              bool_or(r.decided_by IS NULL AND r.status = 'approved') AS "autoApproved",
               max(d.name) AS "decidedByName", max(a.name) AS "approverName"
        FROM day_requests r LEFT JOIN users d ON d.id = r.decided_by LEFT JOIN users a ON a.id = r.approver_id
        WHERE r.user_id = $1

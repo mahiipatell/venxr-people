@@ -1,8 +1,10 @@
+// Login (design: Main board). Venxr's email runs on Microsoft, so instead of the design's
+// "Continue with Google" the same layout asks for the work email and a 6-digit code.
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { Button, ErrorNote, Field, Input } from "../components/ui";
-import { Logo } from "../components/Logo";
+import { Banner, ErrorText, Field, Icon, Spinner } from "../components/kit";
+import { LogoMark } from "../components/Logo";
 
 export default function Login() {
   const { signIn } = useAuth();
@@ -11,6 +13,7 @@ export default function Login() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [notSetUp, setNotSetUp] = useState<string | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [wait, setWait] = useState(0);
 
@@ -24,6 +27,7 @@ export default function Login() {
     e?.preventDefault();
     setBusy(true);
     setError(null);
+    setNotSetUp(null);
     try {
       const r = await api<{ devCode?: string }>("/auth/otp/request", { body: { email: email.trim() } });
       setDevCode(r.devCode ?? null);
@@ -31,7 +35,8 @@ export default function Login() {
       setCode("");
       setWait(45);
     } catch (err) {
-      setError(err);
+      if (err instanceof ApiError && err.code === "NOT_SET_UP") setNotSetUp(email.trim());
+      else setError(err);
     } finally {
       setBusy(false);
     }
@@ -52,69 +57,111 @@ export default function Login() {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col">
-      <div className="safe-top bg-navy px-6 pb-10 pt-12 text-white">
-        <Logo light />
-        <h1 className="mt-8 font-heading text-[28px] font-bold leading-tight">Venxr People</h1>
-        <p className="mt-2 text-sky">Attendance, leave and WFH in one place.</p>
-      </div>
+    <div className="ph">
+      <main className="bd" style={{ justifyContent: "space-between", padding: "40px 24px" }}>
+        <div className="center" style={{ gap: 24, paddingTop: 72 }}>
+          <LogoMark size={72} />
+          <div className="center" style={{ gap: 8 }}>
+            <h1 className="t0">Venxr People</h1>
+            <p className="p muted" style={{ maxWidth: 280 }}>Check in, apply leave and see your team in one place.</p>
+          </div>
+        </div>
 
-      <div className="flex-1 px-6 pt-8">
         {step === "email" ? (
-          <form onSubmit={requestCode} className="space-y-6">
-            <Field label="Work email" hint="We'll email you a 6-digit code. No password needed.">
-              <Input
+          <form className="col" onSubmit={requestCode} noValidate>
+            {notSetUp && (
+              <Banner tone="bad" role="alert">
+                <p className="t3 b">Your account isn't set up yet</p>
+                <p className="p">Ask HR to add you. Tried with <span className="b">{notSetUp}</span>.</p>
+              </Banner>
+            )}
+            <Field label="Work email" htmlFor="email">
+              <input
+                id="email"
+                className="in"
                 type="email"
                 inputMode="email"
                 autoComplete="email"
-                autoFocus
-                required
-                placeholder="name@venxr.com"
+                autoCapitalize="none"
+                placeholder="name@venxr.tech"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                required
               />
             </Field>
-            <ErrorNote error={error} />
-            <Button full loading={busy} type="submit">
-              Send code
-            </Button>
+            <ErrorText error={error} />
+            <button className="btn busy" disabled={busy || !email.includes("@")}>
+              {busy ? <Spinner white /> : <Icon name="mail" />}
+              {notSetUp ? "Try again" : "Email me a code"}
+            </button>
+            <p className="s" style={{ textAlign: "center" }}>Use your Venxr work email. No password needed.</p>
           </form>
         ) : (
-          <form onSubmit={verify} className="space-y-6">
-            <div>
-              <p className="text-sm text-muted">We sent a code to</p>
-              <p className="font-medium text-navy">{email}</p>
-              <p className="mt-2 text-xs text-muted">Not in your inbox? Check the Junk folder, or ask HR for a code.</p>
-            </div>
-            <Field label="6-digit code">
-              <Input
+          <form className="col" onSubmit={verify} noValidate>
+            <p className="p" style={{ textAlign: "center" }}>
+              We sent a 6-digit code to <span className="b">{email}</span>. Check Junk if it isn't there.
+            </p>
+            <Field label="6-digit code" htmlFor="code">
+              <input
+                id="code"
+                className="in"
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                autoFocus
                 maxLength={6}
-                pattern="\d{6}"
                 placeholder="123456"
-                className="text-center font-heading text-2xl tracking-[0.5em]"
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                style={{ letterSpacing: 8, fontSize: 24, fontWeight: 700, justifyContent: "center", textAlign: "center" }}
+                autoFocus
               />
             </Field>
-            {devCode && <p className="rounded-xl bg-amber/30 px-4 py-2 text-sm text-navy">Test mode code: {devCode}</p>}
-            <ErrorNote error={error} />
-            <Button full loading={busy} type="submit" disabled={code.length !== 6}>
-              Log in
-            </Button>
-            <div className="flex justify-between text-sm">
-              <button type="button" className="font-medium text-navy underline" onClick={() => setStep("email")}>
-                Change email
-              </button>
-              <button type="button" className="font-medium text-navy underline disabled:no-underline disabled:opacity-50" disabled={wait > 0 || busy} onClick={() => requestCode()}>
-                {wait > 0 ? `Send again in ${wait}s` : "Send a new code"}
+            {devCode && (
+              <Banner tone="warn">
+                <p className="p">Test mode code: <span className="b">{devCode}</span></p>
+              </Banner>
+            )}
+            <ErrorText error={error} />
+            <button className="btn busy" disabled={busy || code.length !== 6}>
+              {busy && <Spinner white />}Log in
+            </button>
+            <div className="r8 sp">
+              <button type="button" className="lnk" onClick={() => setStep("email")}>Use a different email</button>
+              <button type="button" className="lnk" disabled={wait > 0 || busy} onClick={() => requestCode()} style={wait > 0 ? { opacity: 0.5 } : undefined}>
+                {wait > 0 ? `Resend in ${wait}s` : "Resend code"}
               </button>
             </div>
           </form>
         )}
-      </div>
+      </main>
+    </div>
+  );
+}
+
+/** One-time location consent (design: Main board, third screen). */
+export function LocationConsent({ onAllow, onNotNow, busy }: { onAllow: () => void; onNotNow: () => void; busy?: boolean }) {
+  return (
+    <div className="ph" style={{ position: "fixed", inset: 0, zIndex: 40, overflow: "auto" }} role="dialog" aria-modal="true" aria-label="Allow location for check-in">
+      <main className="bd" style={{ justifyContent: "space-between", padding: "56px 24px 40px" }}>
+        <div className="col" style={{ gap: 24 }}>
+          <span className="ico xl"><Icon name="pin" size="l" /></span>
+          <div className="col" style={{ gap: 8 }}>
+            <h1 className="t1">Allow location for check-in</h1>
+            <p className="p muted">We use it to confirm you're at an approved work site.</p>
+          </div>
+          <div className="col">
+            <div className="row"><span className="ico m"><Icon name="check" /></span><p className="p">Read once, only when you tap <span className="b">Check in</span> or <span className="b">Check out</span></p></div>
+            <div className="row"><span className="ico m"><Icon name="eyeoff" /></span><p className="p">Never tracked in the background</p></div>
+            <div className="row"><span className="ico m"><Icon name="building" /></span><p className="p">Not shared with your team</p></div>
+          </div>
+        </div>
+        <div className="col">
+          <button className="btn busy" onClick={onAllow} disabled={busy}>
+            {busy ? <Spinner white /> : <Icon name="pin" />}Allow location
+          </button>
+          <button className="btn sec" onClick={onNotNow}>Not now</button>
+          <p className="s" style={{ textAlign: "center" }}>Shown before your first check-in. Without location you can't check in at the office.</p>
+        </div>
+      </main>
     </div>
   );
 }

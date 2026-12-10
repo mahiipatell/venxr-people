@@ -1,0 +1,51 @@
+# One command to run the whole stack locally or on a single server:
+#   docker compose up --build
+# App: http://localhost:8080   API: http://localhost:4000/health
+# Load the sample company (not in production):
+#   docker compose exec api npm run seed:sample:built
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: venxr
+      POSTGRES_USER: venxr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-venxr-local-only}
+    volumes: [db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U venxr -d venxr"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: api/Dockerfile }
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgres://venxr:${POSTGRES_PASSWORD:-venxr-local-only}@db:5432/venxr
+      DATABASE_SSL: "false"
+      DB_SCHEMA: venxr
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:8080}
+      ALLOWED_EMAIL_DOMAINS: ${ALLOWED_EMAIL_DOMAINS:-venanalytics.io,venxr.tech}
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-sahil@venxr.tech}
+      SUPERADMIN_NAME: ${SUPERADMIN_NAME:-Sahil}
+      DEV_SHOW_OTP: ${DEV_SHOW_OTP:-true}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
+      MAIL_FROM_EMAIL: ${MAIL_FROM_EMAIL:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+    ports: ["4000:4000"]
+    restart: unless-stopped
+
+  app:
+    build:
+      context: .
+      dockerfile: app/Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:4000}
+    depends_on: [api]
+    ports: ["8080:80"]
+    restart: unless-stopped
+
+volumes:
+  db-data:

@@ -4,7 +4,8 @@ import { Router } from "express";
 import QueryStream from "pg-query-stream";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { eachDate, firstOfMonth, lastOfMonth, toISTTime } from "@venxr/shared";
+import { addDays, eachDate, firstOfMonth, isWeekend, lastOfMonth, toISTTime } from "@venxr/shared";
+import { notify } from "../lib/notify";
 import { pool, query } from "../db/pool";
 import { badRequest, forbidden } from "../lib/errors";
 import { todayIST } from "../lib/clock";
@@ -14,6 +15,28 @@ import { isHR, me, type AuthUser } from "../middleware/auth";
 import { closeStaleSessions } from "./attendance";
 
 export const teamRouter = Router();
+
+function nextWorkingDay(date: string, holidays: Set<string>): string {
+  let d = addDays(date, 1);
+  for (let i = 0; i < 30 && (isWeekend(d) || holidays.has(d)); i++) d = addDays(d, 1);
+  return d;
+}
+
+/** A friendly reminder to check in, from a manager (or HR) to someone in their line. Once a day per person. */
+teamRouter.post("/nudge/:userId", async (req, res) => {
+  const user = me(req);
+  const ids = await visibleUserIds(user);
+  if (ids !== null && !ids.includes(req.params.userId)) throw forbidden("This person isn't in your reporting line.");
+  const already = await query(
+    `SELECT 1 FROM notifications WHERE user_id = $1 AND title = 'Reminder: check in for today'
+     AND created_at > now() - interval '12 hours' LIMIT 1`,
+    [req.params.userId],
+  );
+  if (already.length === 0) {
+    await notify(req.params.userId, "Reminder: check in for today", `From ${user.name}`, "/");
+  }
+  res.json({ ok: true, alreadySent: already.length > 0 });
+});
 
 const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
@@ -34,7 +57,7 @@ teamRouter.get("/today", async (req, res) => {
     `SELECT u.id, u.name, u.designation, u.department, u.photo_file_id AS "photoId",
             s.first_in AS "firstIn", s.open_now AS "openNow", s.modes, s.location_name AS "locationName",
             dr.kind AS "dayKind",
-            lv.half AS "leaveHalf"
+            lv.half AS "leaveHalf", lv.end_date AS "leaveEnd"
      FROM users u
      LEFT JOIN LATERAL (
        SELECT min(a.in_at) AS first_in, bool_or(a.status = 'open') AS open_now,
@@ -46,12 +69,15 @@ teamRouter.get("/today", async (req, res) => {
        SELECT kind FROM day_requests WHERE user_id = u.id AND date = $1 AND status = 'approved' LIMIT 1
      ) dr ON true
      LEFT JOIN LATERAL (
-       SELECT half FROM leave_requests WHERE user_id = u.id AND status = 'approved'
+       SELECT half, end_date FROM leave_requests WHERE user_id = u.id AND status = 'approved'
          AND $1 BETWEEN start_date AND end_date LIMIT 1
      ) lv ON true
      WHERE u.status = 'active' AND u.id <> $2 AND ($3::uuid[] IS NULL OR u.id = ANY($3::uuid[]))
      ORDER BY u.name`,
     [today, user.id, ids],
+  );
+  const holidaySetCache = new Set(
+    (await query<{ date: string }>("SELECT date FROM holidays WHERE date BETWEEN $1 AND ($1::date + 60)", [today])).map((h) => h.date),
   );
   const people = rows.map((r) => {
     const modes: string[] = r.modes?.filter(Boolean) ?? [];
@@ -73,6 +99,7 @@ teamRouter.get("/today", async (req, res) => {
       workingNow: Boolean(r.openNow),
       locationName: r.locationName,
       halfDayLeave: r.leaveHalf && r.leaveHalf !== "none" ? r.leaveHalf : null,
+      backOn: r.leaveEnd ? nextWorkingDay(r.leaveEnd, holidaySetCache) : null,
     };
   });
   res.json({ date: today, people });

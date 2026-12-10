@@ -1,0 +1,31 @@
+name,email,designation,department,manager_email,joining_date,employment_type,role,probation_end_date,gender
+Anjali Deshmukh,anjali.deshmukh@venxr.tech,HR Head,HR,vikram.joshi@venanalytics.io,2023-04-03,full_time,superadmin,,female
+Vikram Joshi,vikram.joshi@venanalytics.io,CEO,Leadership,,2022-01-10,full_time,employee,,male
+Sneha Kulkarni,sneha.kulkarni@venxr.tech,HR Executive,HR,anjali.deshmukh@venxr.tech,2025-07-14,full_time,hr,,female
+Rahul Pawar,rahul.pawar@venxr.tech,HR Associate,HR,anjali.deshmukh@venxr.tech,2026-09-01,full_time,hr,2027-02-28,male
+Meera Iyer,meera.iyer@venxr.tech,Head of Product,Product,vikram.joshi@venanalytics.io,2023-06-12,full_time,employee,,female
+Sameer Verma,sameer.verma@venxr.tech,Product Manager,Product,meera.iyer@venxr.tech,2024-08-05,full_time,employee,,male
+Tanvi Shah,tanvi.shah@venxr.tech,Product Designer,Product,meera.iyer@venxr.tech,2025-02-17,full_time,employee,,female
+Kabir Malhotra,kabir.malhotra@venxr.tech,UX Researcher,Product,sameer.verma@venxr.tech,2026-08-03,full_time,employee,2027-01-31,male
+Nikhil Rao,nikhil.rao@venanalytics.io,Head of Engineering,Engineering,vikram.joshi@venanalytics.io,2022-11-21,full_time,employee,,male
+Aditi Bhosale,aditi.bhosale@venanalytics.io,Engineering Manager,Engineering,nikhil.rao@venanalytics.io,2023-09-04,full_time,employee,,female
+Arjun Nair,arjun.nair@venanalytics.io,Senior Software Developer,Engineering,aditi.bhosale@venanalytics.io,2024-01-15,full_time,employee,,male
+Mahi Patel,mahi.patel@venanalytics.io,Product Engineer,Engineering,aditi.bhosale@venanalytics.io,2026-06-15,intern,employee,,female
+Rohan Gupta,rohan.gupta@venanalytics.io,Software Developer,Engineering,aditi.bhosale@venanalytics.io,2025-05-12,full_time,employee,,male
+Pooja Reddy,pooja.reddy@venanalytics.io,DevOps Engineer,Engineering,nikhil.rao@venanalytics.io,2024-10-07,full_time,employee,,female
+Siddharth Menon,siddharth.menon@venanalytics.io,Data Scientist,Engineering,nikhil.rao@venanalytics.io,2025-11-03,full_time,employee,,male
+Ishita Sen,ishita.sen@venanalytics.io,ML Engineer,Engineering,siddharth.menon@venanalytics.io,2026-10-05,full_time,employee,2027-04-04,female
+Kavya Pillai,kavya.pillai@venxr.tech,Head of Media Planning,Media Planning,vikram.joshi@venanalytics.io,2023-03-01,full_time,employee,,female
+Varun Chopra,varun.chopra@venxr.tech,Media Planner,Media Planning,kavya.pillai@venxr.tech,2024-04-22,full_time,employee,,male
+Neha Agarwal,neha.agarwal@venxr.tech,Senior Media Planner,Media Planning,kavya.pillai@venxr.tech,2023-12-11,full_time,employee,,female
+Aman Thakur,aman.thakur@venxr.tech,Campaign Analyst,Media Planning,neha.agarwal@venxr.tech,2025-09-08,full_time,employee,,male
+Riya Banerjee,riya.banerjee@venxr.tech,Campaign Analyst,Media Planning,neha.agarwal@venxr.tech,2026-07-20,contract,employee,,female
+Dev Saxena,dev.saxena@venxr.tech,Ad Ops Specialist,Media Planning,kavya.pillai@venxr.tech,2025-03-24,full_time,employee,,non_binary
+Karan Singh,karan.singh@venxr.tech,Head of Sales,Sales,vikram.joshi@venanalytics.io,2023-08-14,full_time,employee,,male
+Priya Nambiar,priya.nambiar@venxr.tech,Account Manager,Sales,karan.singh@venxr.tech,2024-06-03,full_time,employee,,female
+Yash Kapoor,yash.kapoor@venxr.tech,Account Executive,Sales,karan.singh@venxr.tech,2025-10-13,full_time,employee,,male
+Zoya Khan,zoya.khan@venxr.tech,Account Executive,Sales,priya.nambiar@venxr.tech,2026-11-02,full_time,employee,2027-04-30,female
+Farhan Qureshi,farhan.qureshi@venanalytics.io,Finance Manager,Finance,vikram.joshi@venanalytics.io,2023-05-08,full_time,employee,,male
+Divya Jain,divya.jain@venanalytics.io,Accountant,Finance,farhan.qureshi@venanalytics.io,2025-01-06,full_time,employee,,female
+Omkar Jadhav,omkar.jadhav@venanalytics.io,Office Administrator,Operations,,2024-02-19,full_time,employee,,male
+Lakshmi Krishnan,lakshmi.krishnan@venanalytics.io,Data Analyst Intern,Engineering,siddharth.menon@venanalytics.io,2026-12-01,intern,employee,2027-02-28,female
