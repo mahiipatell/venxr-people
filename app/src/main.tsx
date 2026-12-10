@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { initSentry } from "./lib/sentry";
+import { initTheme } from "./lib/theme";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/700.css";
@@ -15,6 +16,7 @@ import { ToastProvider } from "./components/kit";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
 initSentry();
+initTheme();
 
 // Cached data shows instantly; it refreshes in the background when stale.
 const queryClient = new QueryClient({

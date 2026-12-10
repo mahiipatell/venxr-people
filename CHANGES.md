@@ -1,3 +1,13 @@
+# Dark mode and Appearance setting (10 Dec 2026, from the updated canvas)
+
+The updated Venxr People canvas adds **E09 Dark mode: key screens + Appearance setting**. The rest of the canvas matches the v2 UI already in the app.
+- **Appearance sheet:** a moon button on the Profile header opens it, with three choices: Light, Dark, or Match my phone (the default). The choice applies right away and is saved on the phone.
+- **Dark theme** for the whole phone app (employee and manager), using the canvas's palette: deep navy background, `#0C0C55` cards and header, sky-blue primary buttons with navy text, a light toast, and tinted status pills, banners, tiles and calendar days.
+- The saved choice is applied before the first paint, so there's no white flash. The browser and status-bar colour follows the header.
+- The HR admin desktop stays light: dark mode wasn't designed for it.
+- The logo is now the real Venxr mark from the canvas, not a placeholder.
+- Files: `app/src/lib/theme.ts` (new), `app/src/styles/design.css` (dark tokens and overrides), `app/src/pages/Profile.tsx` (Appearance sheet), `app/src/components/Logo.tsx`, `app/index.html`, and small colour fixes in Home, Team, Attendance, WFH and HR admin.
+
 # UI v2: the AdsGPT-styled canvas (10 Dec 2026, third pass)
 
 All three apps (employee, manager, HR admin) now use the updated Venxr People canvas built on the AdsGPT design system:

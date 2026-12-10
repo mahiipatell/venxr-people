@@ -51,7 +51,7 @@ function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people
     <>
       <div className="row" style={{ gap: 8 }}>
         {tiles.map(([l, c, t]) => (
-          <div key={l} className="col" style={{ flex: 1, gap: 4, background: "#fff", border: "1px solid var(--lavender)", borderRadius: 16, padding: 8, alignItems: "center" }}>
+          <div key={l} className="col" style={{ flex: 1, gap: 4, background: "var(--card)", border: "1px solid var(--lavender)", borderRadius: 16, padding: 8, alignItems: "center" }}>
             <span className="t2" style={{ fontSize: 20 }}>{c}</span>
             <Status tone={t}>{l}</Status>
           </div>
@@ -121,13 +121,13 @@ function AttendanceView() {
   return (
     <>
       <div className="row" style={{ gap: 8 }}>
-        <button className="ib" style={{ width: 40, height: 40, border: "1px solid var(--periwinkle)", background: "#fff", color: "var(--navy)" }} aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}><Icon name="back" /></button>
+        <button className="ib" style={{ width: 40, height: 40, border: "1px solid var(--periwinkle)", background: "var(--card)", color: "var(--navy)" }} aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}><Icon name="back" /></button>
         <label className="in" style={{ flex: 1, position: "relative" }}>
           {dayTitle(date)}
           <Icon name="cal" />
           <input type="date" value={date} max={todayIST()} onChange={(e) => e.target.value && setDate(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} aria-label="Pick a day" />
         </label>
-        <button className="ib" style={{ width: 40, height: 40, border: "1px solid var(--periwinkle)", background: "#fff", color: "var(--navy)" }} aria-label="Next day" disabled={date >= todayIST()} onClick={() => setDate(addDays(date, 1))}><Icon name="next" /></button>
+        <button className="ib" style={{ width: 40, height: 40, border: "1px solid var(--periwinkle)", background: "var(--card)", color: "var(--navy)" }} aria-label="Next day" disabled={date >= todayIST()} onClick={() => setDate(addDays(date, 1))}><Icon name="next" /></button>
       </div>
       {q.isPending ? (
         <Skeleton h={320} />

@@ -383,9 +383,9 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
   const wfh = days?.usage?.wfh;
   const wh = days?.usage?.whWfh;
   const tiles: { label: string; n: number | null; of: string; pct: number; to: string; bg: string }[] = [
-    { label: "Leave", n: b.available, of: ` / ${earned}`, pct: earned ? b.available / earned : 0, to: "/leave", bg: "var(--lil-bg)" },
-    { label: "WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: " / month", pct: wfh ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "#dceeff" },
-    ...(female && wh ? [{ label: "Women's health", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "var(--green-bg)" }] : []),
+    { label: "Leave", n: b.available, of: ` / ${earned}`, pct: earned ? b.available / earned : 0, to: "/leave", bg: "lil" },
+    { label: "WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: " / month", pct: wfh ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "sky" },
+    ...(female && wh ? [{ label: "Women's health", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "grn" }] : []),
   ];
   return (
     <section className="col" style={{ gap: 8 }} aria-label="Leave balance">
@@ -395,7 +395,7 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
       </div>
       <div className="bento" style={tiles.length === 2 ? { gridTemplateColumns: "repeat(2,minmax(0,1fr))" } : undefined}>
         {tiles.map((t) => (
-          <Link key={t.label} to={t.to} className={cx("tile", offline && "off")} style={{ background: t.bg }} aria-label={`${t.label}: ${t.n ?? "unknown"} left`}>
+          <Link key={t.label} to={t.to} className={cx("tile", t.bg, offline && "off")} aria-label={`${t.label}: ${t.n ?? "unknown"} left`}>
             <span className="s" style={{ minHeight: 32, color: "var(--navy)", fontWeight: 500 }}>{t.label}</span>
             <span className="n">{t.n ?? "–"}<small>{t.of}</small></span>
             <span className="bar" aria-hidden="true"><span style={{ width: `${Math.round(Math.min(1, t.pct) * 100)}%` }} /></span>

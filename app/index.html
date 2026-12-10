@@ -10,6 +10,15 @@
     <link rel="icon" type="image/png" href="/favicon.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>Venxr People</title>
+    <script>
+      // Apply the saved appearance before the first paint, so dark mode doesn't flash white.
+      try {
+        var t = localStorage.getItem("vp_theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (location.pathname.indexOf("/admin") === 0) t = "light";
+        document.documentElement.setAttribute("data-theme", t);
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

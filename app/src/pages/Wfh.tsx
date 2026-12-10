@@ -113,7 +113,7 @@ export default function RequestWfh() {
               }}
               footer={
                 <div className="r8" style={{ gap: 16 }}>
-                  <span className="r8 s"><span className="legend" style={{ background: "var(--navy)" }} />Picked</span>
+                  <span className="r8 s"><span className="legend picked" />Picked</span>
                   <span className="r8 s"><span className="legend" style={{ background: "var(--lilac)" }} />Already booked</span>
                 </div>
               }

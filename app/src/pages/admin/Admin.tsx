@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { useMe } from "../../lib/auth";
 import { Avatar, Icon, type IconName } from "../../components/kit";
 import { LogoMark } from "../../components/Logo";
+import { useForceLight } from "../../lib/theme";
 import { AddEmployee, EmployeeDetail, Employees, ImportCsv } from "./Employees";
 import { Corrections, LeavePolicy, OffboardingDetail, OffboardingList, OnboardingTracker } from "./Hr";
 import { Locations } from "./Locations";
@@ -20,6 +21,7 @@ export function useHrSummary() {
 }
 
 export default function Admin() {
+  useForceLight();
   const me = useMe();
   const summary = useHrSummary().data;
   const links: { to: string; label: string; icon: IconName; n?: number }[] = [

@@ -10,8 +10,8 @@ type DayState = "present" | "wfh" | "leave" | "incomplete" | "corrected" | "holi
 
 const STYLE: Record<string, React.CSSProperties> = {
   present: { background: "var(--green-bg)", color: "var(--green-ink)" },
-  wfh: { background: "var(--periwinkle)", color: "var(--navy)" },
-  leave: { background: "var(--lilac)", color: "var(--navy)" },
+  wfh: { background: "var(--wfh-day)", color: "#050545" },
+  leave: { background: "var(--lilac)", color: "#050545" },
   incomplete: { background: "var(--amber-bg)", color: "var(--amber-ink)", boxShadow: "inset 0 0 0 2px var(--amber)" },
   corrected: { background: "var(--green-bg)", color: "var(--green-ink)", boxShadow: "inset 0 0 0 2px var(--green-ink)" },
 };

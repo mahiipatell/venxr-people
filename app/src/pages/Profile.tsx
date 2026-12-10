@@ -8,6 +8,7 @@ import { api } from "../lib/api";
 import { useAuth, useMe } from "../lib/auth";
 import { formWithFile, shrinkImage } from "../lib/image";
 import { longYearDate } from "../lib/format";
+import { useThemePref, type ThemePref } from "../lib/theme";
 import { Avatar, Banner, EmptyState, ErrorState, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
 
 const RELATIONS = ["Parent", "Spouse", "Sibling", "Friend", "Other"];
@@ -18,6 +19,7 @@ export default function MyProfile() {
   const qc = useQueryClient();
   const toast = useToast();
   const [editing, setEditing] = useState<null | "phone" | "personalEmail" | "emergency">(null);
+  const [appearance, setAppearance] = useState(false);
 
   const photo = useMutation({
     mutationFn: async (file: File) => api("/me/photo", { form: formWithFile(await shrinkImage(file, 512), "photo.jpg") }),
@@ -32,9 +34,14 @@ export default function MyProfile() {
       <TopBar
         title="Profile"
         right={
-          <button className="ib" style={{ color: "#fff" }} aria-label="Sign out" onClick={() => signOut()}>
-            <Icon name="logout" />
-          </button>
+          <>
+            <button className="ib" style={{ color: "#fff" }} aria-label="Appearance: light or dark" onClick={() => setAppearance(true)}>
+              <Icon name="moon" />
+            </button>
+            <button className="ib" style={{ color: "#fff" }} aria-label="Sign out" onClick={() => signOut()}>
+              <Icon name="logout" />
+            </button>
+          </>
         }
       />
       <main className="bd pb">
@@ -76,7 +83,39 @@ export default function MyProfile() {
         <button className="btn sec" onClick={() => signOut()}><Icon name="logout" />Sign out</button>
       </main>
       {editing && <EditSheet field={editing} onClose={() => setEditing(null)} />}
+      {appearance && <AppearanceSheet onClose={() => setAppearance(false)} />}
     </>
+  );
+}
+
+/** Appearance (design: E09): Light, Dark or Match my phone. Changes at once, saved on this phone. */
+function AppearanceSheet({ onClose }: { onClose: () => void }) {
+  const [pref, setPref] = useThemePref();
+  const options: { value: ThemePref; icon: "sun" | "moon" | "phone"; title: string; sub: string }[] = [
+    { value: "light", icon: "sun", title: "Light", sub: "Bright, best outdoors" },
+    { value: "dark", icon: "moon", title: "Dark", sub: "Easy on the eyes at night" },
+    { value: "system", icon: "phone", title: "Match my phone", sub: "Follows your phone setting. Default" },
+  ];
+  return (
+    <Sheet title="Appearance" onClose={onClose}>
+      <p className="s" style={{ marginTop: -12 }}>Changes right away. Saved on this phone.</p>
+      <div className="col" role="radiogroup" aria-label="Theme" style={{ gap: 8 }}>
+        {options.map((o) => {
+          const on = pref === o.value;
+          return (
+            <button key={o.value} type="button" className={cx("li", "pick", on && "on")} role="radio" aria-checked={on} onClick={() => setPref(o.value)}>
+              <span className="sq"><Icon name={o.icon} /></span>
+              <span className="col" style={{ gap: 0, flex: 1, textAlign: "left" }}>
+                <span className="p b">{o.title}</span>
+                <span className="s">{o.sub}</span>
+              </span>
+              {on ? <span className="sq tick"><Icon name="check" /></span> : <span className="radio" aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </div>
+      <button className="btn" onClick={onClose}>Done</button>
+    </Sheet>
   );
 }
 
