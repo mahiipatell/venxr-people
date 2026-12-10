@@ -1,0 +1,113 @@
+// Leave: one shared casual/sick balance, monthly credit, notice and document rules.
+import { Router } from "express";
+import multer from "multer";
+import { addDays, leaveCreateSchema, leaveQuoteSchema, shortDate } from "@venxr/shared";
+import { one, pool, query, tx, lockUser } from "../db/pool";
+import { badRequest, conflict, notFound } from "../lib/errors";
+import { todayIST } from "../lib/clock";
+import { parse } from "../lib/validate";
+import { notify, notifyHR } from "../lib/notify";
+import { signFileLink } from "../lib/tokens";
+import { me } from "../middleware/auth";
+import { balanceFor, checkLeaveRequest, leaveSettings, leaveTypes, resolveApprover } from "../services/leave";
+import { saveUpload } from "./files";
+
+export const leaveRouter = Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+
+/** Everything the leave form needs in one call: types, balance, holidays, today. */
+leaveRouter.get("/overview", async (req, res) => {
+  const user = me(req);
+  const today = todayIST();
+  const [types, balance, holidays, settings] = await Promise.all([
+    leaveTypes(),
+    balanceFor(user),
+    query("SELECT date, name FROM holidays WHERE date >= $1 ORDER BY date LIMIT 40", [addDays(today, -30)]),
+    leaveSettings(),
+  ]);
+  res.json({ today, types, balance, holidays, settings });
+});
+
+leaveRouter.post("/quote", async (req, res) => {
+  const user = me(req);
+  const input = parse(leaveQuoteSchema, req.body);
+  res.json(await checkLeaveRequest(user, input));
+});
+
+leaveRouter.post("/", async (req, res) => {
+  const user = me(req);
+  const input = parse(leaveCreateSchema, req.body);
+  const created = await tx(async (client) => {
+    // Two quick taps on Submit are handled one after the other, never both at once.
+    await lockUser(client, user.id);
+    const quote = await checkLeaveRequest(user, input, client);
+    const approverId = await resolveApprover(user.id, client);
+    const row = await one<{ id: string }>(
+      `INSERT INTO leave_requests (user_id, leave_type_id, leave_year, start_date, end_date, half, days, reason, approver_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+      [user.id, input.leaveTypeId, quote.leaveYear, input.startDate, input.endDate, input.half, quote.days, input.reason, approverId],
+      client,
+    );
+    const when = input.startDate === input.endDate ? shortDate(input.startDate) : `${shortDate(input.startDate)} to ${shortDate(input.endDate)}`;
+    const title = `${user.name} asked for leave`;
+    const body = `${when} · ${quote.days} ${quote.days === 1 ? "day" : "days"}`;
+    if (approverId) await notify(approverId, title, body, "/team/approvals", client);
+    else await notifyHR(title, body, "/team/approvals", client);
+    return { id: row!.id, ...quote };
+  });
+  res.status(201).json(created);
+});
+
+leaveRouter.get("/mine", async (req, res) => {
+  const user = me(req);
+  const rows = await query(
+    `SELECT l.id, t.name AS "typeName", t.code AS "typeCode", l.start_date AS "startDate", l.end_date AS "endDate",
+            l.half, l.days, l.reason, l.status, l.comment, l.created_at AS "createdAt", l.document_id AS "documentId",
+            t.document_after_days AS "documentAfterDays", d.name AS "decidedByName", a.name AS "approverName"
+     FROM leave_requests l JOIN leave_types t ON t.id = l.leave_type_id
+     LEFT JOIN users d ON d.id = l.decided_by LEFT JOIN users a ON a.id = l.approver_id
+     WHERE l.user_id = $1 ORDER BY l.start_date DESC LIMIT 100`,
+    [user.id],
+  );
+  res.json(
+    rows.map(({ documentId, documentAfterDays, ...r }) => ({
+      ...r,
+      documentUrl: documentId ? signFileLink(documentId) : null,
+      documentNeeded: !documentId && documentAfterDays !== null && r.days > documentAfterDays && ["pending", "approved"].includes(r.status),
+    })),
+  );
+});
+
+leaveRouter.post("/:id/cancel", async (req, res) => {
+  const user = me(req);
+  const today = todayIST();
+  const row = await one<{ status: string; startDate: string; approverId: string | null; endDate: string }>(
+    `UPDATE leave_requests SET status = 'cancelled'
+     WHERE id = $1 AND user_id = $2 AND (status = 'pending' OR (status = 'approved' AND start_date > $3))
+     RETURNING status, start_date AS "startDate", end_date AS "endDate", approver_id AS "approverId"`,
+    [req.params.id, user.id, today],
+  );
+  if (!row) {
+    const exists = await one("SELECT status FROM leave_requests WHERE id = $1 AND user_id = $2", [req.params.id, user.id]);
+    if (!exists) throw notFound();
+    throw conflict("CANT_CANCEL", "This leave has already started or been decided. Contact your manager or HR.");
+  }
+  if (row.approverId) {
+    await notify(row.approverId, `${user.name} cancelled leave`, shortDate(row.startDate), "/team/calendar");
+  }
+  res.json({ ok: true });
+});
+
+/** Sick leave over 3 days needs a document, which can be added after applying. */
+leaveRouter.post("/:id/document", upload.single("file"), async (req, res) => {
+  const user = me(req);
+  const request = await one(
+    "SELECT id FROM leave_requests WHERE id = $1 AND user_id = $2 AND status IN ('pending', 'approved')",
+    [req.params.id, user.id],
+  );
+  if (!request) throw notFound();
+  if (!req.file) throw badRequest("NO_FILE", "Choose a photo or PDF to upload.");
+  const fileId = await saveUpload(user.id, "document", req.file, ["image/jpeg", "image/png", "image/webp", "application/pdf"]);
+  await pool.query("UPDATE leave_requests SET document_id = $2 WHERE id = $1", [req.params.id, fileId]);
+  res.json({ ok: true, documentUrl: signFileLink(fileId) });
+});
