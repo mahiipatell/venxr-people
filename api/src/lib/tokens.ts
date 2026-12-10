@@ -9,15 +9,30 @@ import jwt from "jsonwebtoken";
 import { config } from "../config";
 
 const ACCESS_TTL = "15m";
+
+// The signing secret: JWT_SECRET if set, otherwise a random one generated on first
+// start and kept in the database, so it survives restarts and never sits in code.
+let secret = config.JWT_SECRET ?? "";
+
+export async function initSecret(): Promise<void> {
+  if (secret) return;
+  const { pool } = await import("../db/pool");
+  await pool.query(
+    "INSERT INTO app_secrets (name, value) VALUES ('jwt', $1) ON CONFLICT (name) DO NOTHING",
+    [crypto.randomBytes(48).toString("base64url")],
+  );
+  const { rows } = await pool.query("SELECT value FROM app_secrets WHERE name = 'jwt'");
+  secret = rows[0].value;
+}
 export const REFRESH_TTL_DAYS = 30;
 
 export function signAccessToken(userId: string): string {
-  return jwt.sign({}, config.JWT_SECRET, { subject: userId, expiresIn: ACCESS_TTL, audience: "api" });
+  return jwt.sign({}, secret, { subject: userId, expiresIn: ACCESS_TTL, audience: "api" });
 }
 
 export function verifyAccessToken(token: string): string | null {
   try {
-    const payload = jwt.verify(token, config.JWT_SECRET, { audience: "api" });
+    const payload = jwt.verify(token, secret, { audience: "api" });
     return typeof payload === "object" && payload.sub ? payload.sub : null;
   } catch {
     return null;
@@ -36,7 +51,7 @@ export function newLoginCode(): string {
 }
 
 export function hashLoginCode(email: string, code: string): string {
-  return crypto.createHmac("sha256", config.JWT_SECRET).update(`${email}:${code}`).digest("hex");
+  return crypto.createHmac("sha256", secret).update(`${email}:${code}`).digest("hex");
 }
 
 export function safeEqual(a: string, b: string): boolean {
@@ -46,13 +61,13 @@ export function safeEqual(a: string, b: string): boolean {
 }
 
 export function signFileLink(fileId: string): string {
-  const t = jwt.sign({ f: fileId }, config.JWT_SECRET, { expiresIn: "10m", audience: "file" });
+  const t = jwt.sign({ f: fileId }, secret, { expiresIn: "10m", audience: "file" });
   return `/files/${fileId}?t=${t}`;
 }
 
 export function verifyFileLink(fileId: string, token: string): boolean {
   try {
-    const payload = jwt.verify(token, config.JWT_SECRET, { audience: "file" });
+    const payload = jwt.verify(token, secret, { audience: "file" });
     return typeof payload === "object" && payload.f === fileId;
   } catch {
     return false;

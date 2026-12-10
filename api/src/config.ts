@@ -8,7 +8,10 @@ const schema = z.object({
   PORT: z.coerce.number().default(4000),
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
   DATABASE_SSL: z.enum(["true", "false"]).optional(),
-  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  /** Optional: if unset, a random secret is generated once and kept in the database. */
+  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters").optional(),
+  /** Postgres schema for the app's tables. Production uses a private schema, not "public". */
+  DB_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]*$/).default("public"),
   APP_ORIGIN: z.string().default("http://localhost:5173"),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),

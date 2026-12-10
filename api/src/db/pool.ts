@@ -19,6 +19,11 @@ export const pool = new pg.Pool({
   connectionTimeoutMillis: 10_000,
 });
 
+// Keep every query inside the app's own schema.
+pool.on("connect", (client) => {
+  client.query(`SET search_path TO ${config.DB_SCHEMA}`).catch((err) => console.error("search_path failed:", err.message));
+});
+
 pool.on("error", (err) => {
   // An idle client lost its connection. The pool replaces it; log and carry on.
   console.error("Postgres pool error:", err.message);

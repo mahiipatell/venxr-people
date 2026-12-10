@@ -5,6 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { pool } from "./pool";
+import { config } from "../config";
 
 const MIGRATIONS_DIR = path.resolve(process.cwd(), "src/db/migrations");
 
@@ -12,9 +13,12 @@ export async function migrate(log = console.log): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("SELECT pg_advisory_lock(727274)");
+    await client.query(`CREATE SCHEMA IF NOT EXISTS ${config.DB_SCHEMA}`);
+    await client.query(`SET search_path TO ${config.DB_SCHEMA}`);
     await client.query(
       "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
     );
+    await client.query("CREATE TABLE IF NOT EXISTS app_secrets (name text PRIMARY KEY, value text NOT NULL)");
     const done = new Set((await client.query("SELECT name FROM schema_migrations")).rows.map((r) => r.name));
     const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith(".sql")).sort();
     for (const file of files) {

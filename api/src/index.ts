@@ -28,7 +28,10 @@ const { seedBase } = await import("./seed/base");
 const { closeStaleSessions } = await import("./modules/attendance");
 const { pool } = await import("./db/pool");
 
+const { initSecret } = await import("./lib/tokens");
+
 await migrate();
+await initSecret();
 await seedBase();
 
 const app = createApp();
