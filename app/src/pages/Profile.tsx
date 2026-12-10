@@ -35,10 +35,10 @@ export default function MyProfile() {
         title="Profile"
         right={
           <>
-            <button className="ib" style={{ color: "#fff" }} aria-label="Appearance: light or dark" onClick={() => setAppearance(true)}>
+            <button className="ib" style={{ color: "inherit" }} aria-label="Appearance: light or dark" onClick={() => setAppearance(true)}>
               <Icon name="moon" />
             </button>
-            <button className="ib" style={{ color: "#fff" }} aria-label="Sign out" onClick={() => signOut()}>
+            <button className="ib" style={{ color: "inherit" }} aria-label="Sign out" onClick={() => signOut()}>
               <Icon name="logout" />
             </button>
           </>

@@ -58,7 +58,7 @@ export default function Admin() {
       </aside>
       <header className="mtop">
         <div className="r8 sp">
-          <Link to="/" className="r8" style={{ color: "#fff", textDecoration: "none", font: "700 16px/24px var(--jakarta)" }}><Icon name="back" />HR admin</Link>
+          <Link to="/" className="r8" style={{ color: "inherit", textDecoration: "none", font: "600 16px/24px var(--jakarta)" }}><Icon name="back" />HR admin</Link>
         </div>
         <nav className="links" aria-label="HR admin">
           {[...links, ...(me.isSuperadmin ? [{ to: "/admin/locations", label: "Locations", icon: "map" as IconName }] : [])].map((l) => (

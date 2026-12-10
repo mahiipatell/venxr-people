@@ -5,8 +5,10 @@ import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Banner, ErrorText, Field, Icon, Spinner, cx } from "../components/kit";
 import { LogoMark } from "../components/Logo";
+import { useNavyHeader } from "../lib/theme";
 
 export default function Login() {
+  useNavyHeader();
   const { signIn } = useAuth();
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");

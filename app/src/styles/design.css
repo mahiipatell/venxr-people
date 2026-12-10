@@ -401,3 +401,125 @@ input[type=checkbox]{accent-color:var(--navy)}
 .wheel>button{display:flex;width:100%;height:56px;align-items:center;justify-content:center;border:0;background:none;font:400 16px/24px var(--poppins);color:var(--muted);cursor:pointer;scroll-snap-align:center}
 .wheel>button.on{font:700 20px/24px var(--poppins);color:var(--navy)}
 :root[data-theme=dark] .wheelbox{border-color:rgba(255,255,255,.14)}
+
+/* ===================================================================
+   SOFT LAYER (Sahil's "Venxr People (soft)" canvas, 10 Dec 2026)
+   Calmer type, lighter surfaces, a light top bar and a light HR sidebar.
+   Sizes and weights apply in both themes; colours apply to light only.
+   Dark mode keeps its own colours (E09).
+   =================================================================== */
+
+/* Type: smaller, lighter weights */
+.t0{font-weight:600;font-size:26px;line-height:34px;letter-spacing:-.01em}
+.t1{font-weight:600;font-size:20px;line-height:28px}
+.head .t1{font-size:24px;line-height:32px;letter-spacing:-.01em}
+.t2{font-weight:600;font-size:16px;line-height:24px}
+.t3{font-weight:500}
+.b{font-weight:600}
+.top h1{font-weight:600;font-size:18px;line-height:26px}
+.top{min-height:64px;padding:16px 20px;padding-top:max(16px,env(safe-area-inset-top));border-radius:0 0 24px 24px}
+.tile .n{font-weight:600;font-size:20px;line-height:28px}
+.av{font-weight:600}
+.lnk{font-weight:600}
+.nav a.on{font-weight:600}
+.tabs a.on,.seg button.on,.seg a.on{font-weight:600}
+.toast .u{font-weight:600}
+.side .brand{font-weight:600}
+.side a.on{font-weight:600}
+.fl{font-weight:500;font-size:13px;line-height:20px}
+.hero .hl{font-weight:600}
+
+/* Buttons: shorter, calmer */
+.btn{min-height:48px;font-weight:600;font-size:15px}
+.btn.sm{min-height:40px;font-size:14px}
+.btn.big{min-height:56px;font-size:16px}
+.seg{padding:4px;gap:4px}
+
+/* Inputs: smaller and rounder. Real text boxes keep 16px text so iPhones don't zoom in on tap. */
+.in{min-height:48px;font-size:14px;border-radius:14px}
+input.in,textarea.in,select.in{font-size:16px}
+textarea.in{min-height:96px}
+
+/* ---- Colours: light theme only ---- */
+:root:not([data-theme=dark]){--soft-ink:#2A2E5C;--soft-body:#3E4260;--soft-muted:#6B7090;--soft-btn:#3D4396;--soft-sel:#E3E8FB;--soft-sel-ink:#2E3480;--soft-line:#E3E7F5}
+:root:not([data-theme=dark]) body{background:#F6F7FB;color:#33364F}
+:root:not([data-theme=dark]) :is(.t0,.t1,.t2,.t3){color:var(--soft-ink)}
+:root:not([data-theme=dark]) .p{color:var(--soft-body)}
+:root:not([data-theme=dark]) :is(.s,.crumb){color:var(--soft-muted)}
+:root:not([data-theme=dark]) .fl{color:#4A4E70}
+:root:not([data-theme=dark]) .hint{color:#7C8199}
+:root:not([data-theme=dark]) .errt{color:#B0454F}
+:root:not([data-theme=dark]) .req{color:#C0505A}
+
+:root:not([data-theme=dark]) .in{color:var(--soft-body);border-color:var(--soft-line);box-shadow:none}
+:root:not([data-theme=dark]) .in:hover{border-color:#C9D0EE}
+:root:not([data-theme=dark]) .in::placeholder{color:#A6AAC0}
+:root:not([data-theme=dark]) .in.ph-t{color:#A6AAC0}
+:root:not([data-theme=dark]) .in.lock{background:#F4F6FB;color:#9A9FB8}
+:root:not([data-theme=dark]) .in.err{background:#FFF9FA;border:1.5px solid #F2B3B8}
+:root:not([data-theme=dark]) :is(.in:focus,.in.foc){border:1.5px solid #8C93D6;box-shadow:0 0 0 4px rgba(140,147,214,.16)}
+
+:root:not([data-theme=dark]) .top{background:#EEF1FB;color:var(--soft-ink)}
+:root:not([data-theme=dark]) .top::after{border-color:rgba(120,140,220,.10)}
+:root:not([data-theme=dark]) .top h1{color:var(--soft-ink)}
+:root:not([data-theme=dark]) :is(.top .sub,.top .hi){color:#6B7194}
+:root:not([data-theme=dark]) .top .av{box-shadow:0 0 0 2px #fff}
+:root:not([data-theme=dark]) .top .ib{background:rgba(42,46,92,.05);color:var(--soft-ink)}
+:root:not([data-theme=dark]) .top .ib:hover{background:rgba(42,46,92,.10)}
+:root:not([data-theme=dark]) .top .dot{box-shadow:0 0 0 2px #EEF1FB}
+:root:not([data-theme=dark]) .top .segs span{background:rgba(42,46,92,.12)}
+:root:not([data-theme=dark]) .top .segs span.on{background:#6B72C4}
+
+:root:not([data-theme=dark]) .nav{box-shadow:0 4px 20px rgba(30,35,90,.06),0 0 0 1px rgba(30,35,90,.04)}
+:root:not([data-theme=dark]) .nav a{color:var(--soft-muted)}
+:root:not([data-theme=dark]) .nav a.on{color:var(--soft-sel-ink)}
+:root:not([data-theme=dark]) .nav a.on .pl{background:var(--soft-sel);color:var(--soft-sel-ink)}
+
+:root:not([data-theme=dark]) .btn{background:var(--soft-btn);color:#fff;box-shadow:0 4px 12px rgba(61,67,150,.14)}
+:root:not([data-theme=dark]) .btn:hover{background:#343A88;color:#fff;box-shadow:0 6px 16px rgba(61,67,150,.18)}
+:root:not([data-theme=dark]) .btn.sec{background:#E8ECFB;color:var(--soft-sel-ink);box-shadow:none}
+:root:not([data-theme=dark]) .btn.sec:hover{background:#DCE2F8;color:var(--soft-sel-ink)}
+:root:not([data-theme=dark]) .btn.sm{box-shadow:none}
+:root:not([data-theme=dark]) .btn.ok{background:#C6EEE1;color:#1F5C4B;box-shadow:none}
+:root:not([data-theme=dark]) .btn.ok:hover{background:#B3E6D5;color:#1F5C4B}
+:root:not([data-theme=dark]) .btn.no{background:#fff;color:#A33D47;box-shadow:inset 0 0 0 1px #F2B3B8}
+:root:not([data-theme=dark]) .btn.danger{background:#F7C9CD;color:#7A2A33;box-shadow:none}
+:root:not([data-theme=dark]) .btn.busy:disabled{background:var(--soft-btn);color:#fff}
+:root:not([data-theme=dark]) :is(.btn.dis,.btn:disabled){background:#EEF0F7;color:#9A9FB8;box-shadow:none}
+
+:root:not([data-theme=dark]) .chip{color:var(--soft-body);box-shadow:inset 0 0 0 1px var(--soft-line)}
+:root:not([data-theme=dark]) .chip.sel{background:var(--soft-sel);color:var(--soft-sel-ink);box-shadow:inset 0 0 0 1px #C3CCF2}
+:root:not([data-theme=dark]) :is(.seg,.tabs){background:#EEF1F8}
+:root:not([data-theme=dark]) :is(.seg button.on,.seg a.on,.tabs a.on){color:var(--soft-sel-ink);box-shadow:0 1px 4px rgba(30,35,90,.08)}
+
+:root:not([data-theme=dark]) :is(.card,.li,.tile,.act,.panel,.tw,.search){box-shadow:0 1px 2px rgba(30,35,90,.03),0 4px 16px rgba(30,35,90,.04)}
+:root:not([data-theme=dark]) .act{color:var(--soft-sel-ink)}
+:root:not([data-theme=dark]) .ban.warn{background:#FFF6DB}
+:root:not([data-theme=dark]) .ban.bad{background:#FFF0F1}
+:root:not([data-theme=dark]) .ban.ok{background:#E3F7F0}
+:root:not([data-theme=dark]) .ban.info{background:#EBEFFD}
+:root:not([data-theme=dark]) .toast{background:#2E3266;box-shadow:0 12px 32px rgba(30,35,90,.2)}
+:root:not([data-theme=dark]) .prog div{background:#6B72C4}
+:root:not([data-theme=dark]) .tog{background:#6B72C4}
+:root:not([data-theme=dark]) .tog.offt{background:#D5DEF7}
+:root:not([data-theme=dark]) .spin{border-top-color:#6B72C4}
+
+/* HR admin: light sidebar and light phone header instead of solid navy */
+:root:not([data-theme=dark]) .app{background:#F6F7FB;color:#33364F}
+:root:not([data-theme=dark]) .side{background:#fff;color:var(--soft-ink);box-shadow:0 1px 2px rgba(30,35,90,.03),0 4px 16px rgba(30,35,90,.04)}
+:root:not([data-theme=dark]) .side::after{border-color:rgba(120,140,220,.06)}
+:root:not([data-theme=dark]) .side .brand{color:var(--soft-ink)}
+:root:not([data-theme=dark]) .side .brand span{color:#7C83C8}
+:root:not([data-theme=dark]) .side .brand svg{color:var(--soft-ink) !important;opacity:.72}
+:root:not([data-theme=dark]) .side a{color:#5A5F80}
+:root:not([data-theme=dark]) .side a:hover{background:#F3F5FC;color:var(--soft-ink)}
+:root:not([data-theme=dark]) .side a.on{background:#E8ECFB;color:var(--soft-sel-ink);box-shadow:none}
+:root:not([data-theme=dark]) .side .sec{color:#8A8FA8}
+:root:not([data-theme=dark]) .side .who{background:#F4F6FB;color:var(--soft-body)}
+:root:not([data-theme=dark]) .side .who div + div{color:var(--soft-muted) !important}
+:root:not([data-theme=dark]) .side .who .av{box-shadow:0 0 0 2px #fff}
+@media (max-width:900px){
+  :root:not([data-theme=dark]) .mtop{background:#EEF1FB;color:var(--soft-ink)}
+  :root:not([data-theme=dark]) .mtop a{color:var(--soft-ink) !important}
+  :root:not([data-theme=dark]) .mtop .links a.on{background:#fff;color:var(--soft-sel-ink) !important}
+}

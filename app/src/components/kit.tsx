@@ -167,7 +167,7 @@ function useUnread() {
 export function Bell() {
   const unread = useUnread().data?.unread ?? 0;
   return (
-    <Link to="/notifications" className="ib" style={{ color: "#fff" }} aria-label={unread ? `Notifications, ${unread} new` : "Notifications"}>
+    <Link to="/notifications" className="ib" style={{ color: "inherit" }} aria-label={unread ? `Notifications, ${unread} new` : "Notifications"}>
       <Icon name="bell" />
       {unread > 0 && <span className="dot">{unread > 9 ? "9+" : unread}</span>}
     </Link>

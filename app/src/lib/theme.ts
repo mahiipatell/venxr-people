@@ -1,11 +1,13 @@
 // Appearance (design: E09). Light, Dark or Match my phone (the default). Saved on this
 // device only. The HR admin screens stay light: dark mode is designed for the phone app.
 import { useEffect, useState } from "react";
+import { Capacitor, SystemBars, SystemBarsStyle } from "@capacitor/core";
 
 export type ThemePref = "light" | "dark" | "system";
 const KEY = "vp_theme";
 const listeners = new Set<() => void>();
 let forceLight = false;
+let navyHeader = false; // the login screen has a navy hero behind the status bar
 
 const media = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null);
 
@@ -28,8 +30,13 @@ export function applyTheme() {
   const root = document.documentElement;
   root.setAttribute("data-theme", theme);
   root.style.colorScheme = theme;
-  // Browser and status bar colour follows the header.
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#0c0c55" : "#050545");
+  // Browser and status bar colour follows the header (soft light header, navy in dark mode).
+  const bar = navyHeader ? "#050545" : theme === "dark" ? "#0c0c55" : "#EEF1FB";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bar);
+  if (Capacitor.isNativePlatform()) {
+    // LIGHT = dark icons on a light bar; DARK = light icons on a dark bar.
+    SystemBars.setStyle({ style: navyHeader || theme === "dark" ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => {});
+  }
   listeners.forEach((l) => l());
 }
 
@@ -69,4 +76,16 @@ export function useThemePref(): [ThemePref, (p: ThemePref) => void] {
     return () => void listeners.delete(l);
   }, []);
   return [pref, setThemePref];
+}
+
+/** The login screen's hero is navy in both themes, so the status bar goes light-on-navy while it shows. */
+export function useNavyHeader() {
+  useEffect(() => {
+    navyHeader = true;
+    applyTheme();
+    return () => {
+      navyHeader = false;
+      applyTheme();
+    };
+  }, []);
 }

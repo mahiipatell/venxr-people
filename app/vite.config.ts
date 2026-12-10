@@ -14,7 +14,7 @@ export default defineConfig({
         name: "Venxr People",
         short_name: "Venxr People",
         description: "Attendance, leave and WFH for Venxr",
-        theme_color: "#050545",
+        theme_color: "#EEF1FB",
         background_color: "#F8F9FD",
         display: "standalone",
         orientation: "portrait",

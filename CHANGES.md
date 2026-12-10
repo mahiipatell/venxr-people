@@ -1,3 +1,15 @@
+# Soft style pass (10 Dec 2026, night)
+
+Applied Sahil's "Venxr People (soft)" canvas. The screens and flows are the same as before; the change is the style layer (soft.css):
+- **Calmer type:** titles and buttons use weight 600 instead of 700, page titles are smaller (18px in the top bar), and field labels are 13px.
+- **Light top bar:** headers are pale periwinkle (#EEF1FB) with dark text instead of solid navy, with a smaller 24px corner.
+- **Softer controls:** the primary button is #3D4396 with a light shadow, and buttons are shorter (48px; the check-in button is 56px). Approve is mint, Reject is a light outline, and selected chips, tabs and the bottom nav pill are pale blue.
+- **Lighter surfaces:** softer card shadows, lighter banner backgrounds, a lighter toast, and a page background of #F6F7FB.
+- **Inputs:** 48px high with 14px corners, a lighter border and lighter placeholder text. Typed text stays 16px so iPhones don't zoom in on a tap.
+- **HR admin:** a white sidebar with a pale highlight, a grey logo and a light header on phones, instead of solid navy.
+- **Status bar:** it now matches the light header (dark icons on #EEF1FB) in the web app, the Android app and the iPhone app. It stays navy on the login screen, because the hero there is still navy.
+- **Dark mode:** unchanged, as in the canvas; only the sizes and weights follow the soft style.
+
 # Canvas pass 4: matching Sahil's latest boards (10 Dec 2026, evening)
 
 Went through the shared canvas board by board (Main, E02 to E09, M01 to M04, H01) and brought the app in line:
