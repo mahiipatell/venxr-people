@@ -11,6 +11,8 @@ type Filter = "all" | "leave" | "wfh";
 const UNDO_MS = 5000;
 
 const path = (item: any, action: "approve" | "reject") => `/approvals/${item.kind === "leave" ? "leave" : "day"}/${item.id}/${action}`;
+import { ExpenseCard } from "./Expenses";
+
 const firstName = (n: string) => n.split(" ")[0];
 const what = (item: any) => (item.kind === "leave" ? `${item.typeName.toLowerCase()} leave` : item.label.replace(/^Women's health.*$/, "WFH"));
 
@@ -19,6 +21,8 @@ export default function Approvals() {
   const toast = useToast();
   const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ items: any[] }>("/approvals"), refetchInterval: 30_000 });
   const tasks = useQuery({ queryKey: ["offboarding-tasks"], queryFn: () => api<{ tasks: any[] }>("/offboarding/tasks") });
+  const noms = useQuery({ queryKey: ["nominations"], queryFn: () => api<{ items: any[] }>("/badges/nominations") });
+  const claims = useQuery({ queryKey: ["expenses", "inbox"], queryFn: () => api<{ claims: any[] }>("/expenses/inbox") });
   const [filter, setFilter] = useState<Filter>("all");
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [failed, setFailed] = useState<{ item: any; message: string } | null>(null);
@@ -97,12 +101,13 @@ export default function Approvals() {
   });
 
   const items = (q.data?.items ?? []).filter((i) => !hidden.has(keyOf(i)));
+  const extra = (tasks.data?.tasks.length ?? 0) + (noms.data?.items.length ?? 0) + (claims.data?.claims.length ?? 0);
   const leaveCount = items.filter((i) => i.kind === "leave").length;
   const shown = items.filter((i) => filter === "all" || (filter === "leave" ? i.kind === "leave" : i.kind !== "leave"));
 
   return (
     <>
-      <TopBar title="Approvals" sub={q.data ? (items.length ? `${items.length} waiting for you` : "Nothing waiting") : q.error ? "Couldn't refresh" : "Loading…"} />
+      <TopBar title="Approvals" sub={q.data ? (items.length + extra ? `${items.length + extra} waiting for you` : "Nothing waiting") : q.error ? "Couldn't refresh" : "Loading…"} />
       <main className="bd pb">
         {failed && (
           <Banner tone="bad" icon="warn" role="alert">
@@ -111,6 +116,8 @@ export default function Approvals() {
           </Banner>
         )}
         {(tasks.data?.tasks ?? []).map((t) => <ClearanceCard key={`${t.userId}-${t.kind}`} task={t} />)}
+        {(noms.data?.items ?? []).map((n) => <NominationCard key={n.id} n={n} />)}
+        {(claims.data?.claims ?? []).map((c) => <ExpenseCard key={c.id} c={c} />)}
 
         {q.isPending ? (
           <div className="col" aria-busy="true" style={{ gap: 16 }}>
@@ -126,8 +133,8 @@ export default function Approvals() {
           <EmptyState icon="warn" tone="bad" title="Couldn't load approvals" body="Check your internet connection and try again. Nothing you did is lost.">
             <button className="btn" style={{ width: "auto" }} onClick={() => q.refetch()}><Icon name="retry" />Try again</button>
           </EmptyState>
-        ) : items.length === 0 ? (
-          <EmptyState icon="check" tone="ok" title="You're all caught up" body="New leave and WFH requests from your team land here. Missed check-outs go to HR. We'll notify you.">
+        ) : items.length === 0 && extra > 0 ? null : items.length === 0 ? (
+          <EmptyState icon="check" tone="ok" title="You're all caught up" body="Leave, WFH, expense claims and badge nominations from your team land here. We'll notify you.">
             <Link to="/team" className="btn sec" style={{ width: "auto" }}>See team today</Link>
           </EmptyState>
         ) : (
@@ -216,6 +223,48 @@ function ClearanceCard({ task }: { task: any }) {
       <p className="s">{task.kind === "manager" ? "Tick this when they've handed over their work and nothing is pending with you." : "Tick this when no money is pending either way: final salary, any advance they took, and expense claims are all settled."}</p>
       {clear.error && <p className="errt"><Icon name="warn" size="s" />{clear.error.message}</p>}
       <button className="btn sm ok" disabled={clear.isPending} onClick={() => clear.mutate()}>{clear.isPending ? <Spinner /> : <Icon name="check" size="s" />}{task.kind === "manager" ? "Handover is done" : "All money is settled"}</button>
+    </article>
+  );
+}
+
+function NominationCard({ n }: { n: any }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [rejecting, setRejecting] = useState(false);
+  const [comment, setComment] = useState("");
+  const decide = useMutation({
+    mutationFn: (approve: boolean) => api(`/badges/nominations/${n.id}/${approve ? "approve" : "reject"}`, { body: approve ? {} : { comment: comment.trim() } }),
+    onSuccess: (_r, approve) => {
+      qc.invalidateQueries({ queryKey: ["nominations"] });
+      qc.invalidateQueries({ queryKey: ["badge-feed"] });
+      toast({ text: approve ? `${firstName(n.userName)} got the ${n.badgeName} badge` : "Nomination declined. They've been told." });
+    },
+  });
+  return (
+    <article className="card" style={{ gap: 12, padding: 16 }}>
+      <div className="row" style={{ alignItems: "flex-start" }}>
+        <span className="badge-ico" style={{ width: 40, height: 40 }}><Icon name={n.icon} /></span>
+        <div className="col" style={{ gap: 0, flex: 1 }}>
+          <h3 className="t3" style={{ fontWeight: 700 }}>{n.userName} · {n.badgeName}</h3>
+          <p className="s">Nominated by {n.nominatedByName ?? "a colleague"}{n.hrQueue ? " · HR decides" : ""}</p>
+        </div>
+      </div>
+      <blockquote className="quote">“{n.citation}”</blockquote>
+      {rejecting ? (
+        <div className="col" style={{ gap: 8 }}>
+          <textarea className="in" value={comment} onChange={(e) => setComment(e.target.value)} placeholder={`Tell ${firstName(n.nominatedByName ?? "them")} why`} />
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn sm sec" style={{ flex: 1 }} onClick={() => setRejecting(false)}>Back</button>
+            <button className="btn sm danger" style={{ flex: 1 }} disabled={comment.trim().length < 3 || decide.isPending} onClick={() => decide.mutate(false)}>Decline</button>
+          </div>
+        </div>
+      ) : (
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn sm no" style={{ flex: 1 }} onClick={() => setRejecting(true)}><Icon name="x" size="s" />Decline</button>
+          <button className="btn sm ok" style={{ flex: 1 }} disabled={decide.isPending} onClick={() => decide.mutate(true)}><Icon name="check" size="s" />Give badge</button>
+        </div>
+      )}
+      {decide.error && <p className="errt"><Icon name="warn" size="s" />{decide.error.message}</p>}
     </article>
   );
 }

@@ -38,6 +38,14 @@ const PATHS: Record<string, ReactNode> = {
   wifi: <path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01" />,
   sun: <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5" /></>,
   heart: <path d="M12 20s-8-4.6-8-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 2.5C20 15.4 12 20 12 20z" />,
+  star: <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />,
+  trophy: <><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4" /></>,
+  rocket: <><path d="M12 15c-2-2-3-4.5-2.5-8.5C10.4 4.5 12 3 12 3s1.6 1.5 2.5 3.5c.5 4-.5 6.5-2.5 8.5z" /><path d="M9.6 11.5 6.5 14l1 3 2.6-1M14.4 11.5l3.1 2.5-1 3-2.6-1M12 18v3" /><circle cx="12" cy="8.5" r="1.2" /></>,
+  bulb: <><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" /></>,
+  medal: <><circle cx="12" cy="15" r="5" /><path d="M9 3l3 6 3-6M7 3h3M14 3h3" /><path d="M12 13v4" /></>,
+  sparkle: <><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></>,
+  wallet: <><rect x="3" y="6" width="18" height="14" rx="3" /><path d="M3 10h18M16 15h2" /><path d="M6 6l9-3 1.5 3" /></>,
+  rupee: <path d="M7 4h10M7 8h10M7 4c4 0 6 1.5 6 4s-2 4-6 4h-0.5L14 20" />,
   shield: <><path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6z" /><path d="M9 12l2 2 4-4" /></>,
   edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
@@ -205,7 +213,10 @@ export function BottomNav() {
     refetchInterval: 60_000,
     staleTime: 20_000,
   });
-  const waiting = approvals.data?.items.length ?? 0;
+  const lead = me.isManager || me.isHR;
+  const claims = useQuery({ queryKey: ["expenses", "inbox"], queryFn: () => api<{ claims: any[] }>("/expenses/inbox"), enabled: lead || me.isFinance, refetchInterval: 60_000, staleTime: 20_000 });
+  const noms = useQuery({ queryKey: ["nominations"], queryFn: () => api<{ items: any[] }>("/badges/nominations"), enabled: lead, refetchInterval: 120_000, staleTime: 30_000 });
+  const waiting = (approvals.data?.items.length ?? 0) + (claims.data?.claims.length ?? 0) + (noms.data?.items.length ?? 0);
   const items: { to: string; label: string; icon: IconName; badge?: number; end?: boolean }[] =
     me.isManager || me.isHR
       ? [

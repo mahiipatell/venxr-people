@@ -4,7 +4,7 @@ import multer from "multer";
 import { addDays, leaveCreateSchema, leaveQuoteSchema, shortDate } from "@venxr/shared";
 import { one, pool, query, tx, lockUser } from "../db/pool";
 import { badRequest, conflict, notFound } from "../lib/errors";
-import { todayIST } from "../lib/clock";
+import { now, todayIST } from "../lib/clock";
 import { parse } from "../lib/validate";
 import { notify, notifyHR } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
@@ -55,9 +55,10 @@ leaveRouter.post("/", async (req, res) => {
     const quote = await checkLeaveRequest(user, input, client);
     const approverId = await resolveApprover(user.id, client);
     const row = await one<{ id: string }>(
-      `INSERT INTO leave_requests (user_id, leave_type_id, leave_year, start_date, end_date, half, days, reason, approver_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-      [user.id, input.leaveTypeId, quote.leaveYear, input.startDate, input.endDate, input.half, quote.days, input.reason, approverId],
+      `INSERT INTO leave_requests (user_id, leave_type_id, leave_year, start_date, end_date, half, days, reason, approver_id, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      // created_at comes from the app clock, so the certificate deadline uses the same "today" as everything else.
+      [user.id, input.leaveTypeId, quote.leaveYear, input.startDate, input.endDate, input.half, quote.days, input.reason, approverId, now()],
       client,
     );
     const when = input.startDate === input.endDate ? shortDate(input.startDate) : `${shortDate(input.startDate)} to ${shortDate(input.endDate)}`;

@@ -273,3 +273,114 @@ describe("Policy centre (M6)", () => {
     await hr.post("/hr/policies/travel-policy/visibility", { active: true });
   });
 });
+
+describe("Badges (M4)", () => {
+  let badgeId = "";
+  it("lets HR define a badge; employees can't", async () => {
+    const r = await hr.post("/hr/badges", { name: "Data wizard", icon: "sparkle", description: "Made the numbers sing" });
+    expect(r.status).toBe(201);
+    badgeId = r.body.id;
+    expect((await emp.post("/hr/badges", { name: "Nope" })).status).toBe(403);
+    expect((await hr.post("/hr/badges", { name: "data WIZARD" })).status).toBe(409);
+    const list = await emp.get("/badges");
+    expect(list.body.badges.map((b: { name: string }) => b.name)).toContain("Data wizard");
+  });
+
+  it("lets a manager award someone in their line, shows it in the feed and on the profile", async () => {
+    const r = await mgr.post("/badges/award", { badgeId, userId: ids.emp, citation: "Rebuilt the dashboard in a day" });
+    expect(r.status).toBe(201);
+    expect(r.body.status).toBe("awarded");
+    const feed = await emp.get("/badges/feed");
+    expect(feed.body.items[0]).toMatchObject({ userId: ids.emp, badgeName: "Data wizard", givenByName: "Manav Manager" });
+    const mine = await emp.get(`/badges/of/${ids.emp}`);
+    expect(mine.body.items).toHaveLength(1);
+    const notes = (await emp.get("/notifications")).body.items.map((n: { title: string }) => n.title);
+    expect(notes).toContain("You got the Data wizard badge");
+  });
+
+  it("turns an employee's award into a nomination the manager approves", async () => {
+    // Esha nominates Pooja (who reports to Manav).
+    const pooja = (await hr.get("/hr/employees?q=pooja")).body.employees[0];
+    const r = await emp.post("/badges/award", { badgeId, userId: pooja.id, citation: "Helped me ship the release" });
+    expect(r.body.status).toBe("nominated");
+    expect((await emp.get("/badges/feed")).body.items.some((i: { userId: string }) => i.userId === pooja.id)).toBe(false);
+    const inbox = await mgr.get("/badges/nominations");
+    expect(inbox.body.items).toHaveLength(1);
+    expect((await emp.post(`/badges/nominations/${r.body.id}/approve`)).status).toBe(403);
+    expect((await mgr.post(`/badges/nominations/${r.body.id}/approve`)).status).toBe(200);
+    expect((await emp.get("/badges/feed")).body.items[0].userId).toBe(pooja.id);
+  });
+
+  it("refuses self-awards and needs a citation; rejecting needs a comment", async () => {
+    expect((await emp.post("/badges/award", { badgeId, userId: ids.emp, citation: "I'm great" })).status).toBe(400);
+    expect((await hr.post("/badges/award", { badgeId, userId: ids.emp, citation: "" })).status).toBe(400);
+    const r = await emp.post("/badges/award", { badgeId, userId: ids.mgr, citation: "Great manager all year" });
+    // Manav's manager is Sana (set in the org test), so Sana decides.
+    expect((await sa.post(`/badges/nominations/${r.body.id}/reject`, { comment: "" })).status).toBe(400);
+    expect((await sa.post(`/badges/nominations/${r.body.id}/reject`, { comment: "Let's do this at year end" })).status).toBe(200);
+  });
+});
+
+describe("Expense claims (M5)", () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+  const claim = (c: Client, amount: string, desc = "Cab to client office") =>
+    c.upload("/expenses", "receipt", png, "receipt.png", "image/png")
+      .field("category", "Local conveyance").field("amount", amount).field("spentOn", "2026-12-09").field("description", desc);
+  let fin: Client;
+  let claimId = "";
+
+  beforeAll(async () => {
+    await addUser({ email: "fin@venxr.tech", name: "Farah Finance" });
+    await pool.query("UPDATE users SET is_finance = true WHERE email = 'fin@venxr.tech'");
+    fin = await login("fin@venxr.tech");
+  });
+
+  it("submits with a receipt and routes to the manager; amounts keep paise", async () => {
+    const r = await claim(emp, "452.50");
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ status: "submitted", amount: 452.5, category: "Local conveyance" });
+    expect(r.body.receiptUrl).toMatch(/^\/files\//);
+    claimId = r.body.id;
+    expect((await emp.upload("/expenses", "receipt", png, "r.png", "image/png").field("category", "Food").field("amount", "-5").field("spentOn", "2026-12-09").field("description", "x lunch")).status).toBe(400);
+    const noReceipt = await emp.post("/expenses", { category: "Food", amount: 100, spentOn: "2026-12-09", description: "Lunch" });
+    expect(noReceipt.status).toBe(400);
+    const inbox = await mgr.get("/expenses/inbox");
+    expect(inbox.body.claims.map((c: { id: string }) => c.id)).toContain(claimId);
+  });
+
+  it("goes Submitted → Approved → Paid, with the right people at each step", async () => {
+    expect((await fin.post(`/expenses/${claimId}/pay`, {})).status).toBe(409); // not approved yet
+    expect((await emp.post(`/expenses/${claimId}/approve`)).status).toBe(403); // own claim
+    expect((await mgr.post(`/expenses/${claimId}/approve`)).status).toBe(200);
+    expect((await mgr.post(`/expenses/${claimId}/pay`, {})).status).toBe(403); // not finance
+    const finInbox = await fin.get("/expenses/inbox");
+    expect(finInbox.body.claims.map((c: { id: string }) => c.id)).toContain(claimId);
+    expect((await fin.post(`/expenses/${claimId}/pay`, { reference: "UTR 99881" })).status).toBe(200);
+    const mine = (await emp.get("/expenses/mine")).body.claims.find((c: { id: string }) => c.id === claimId);
+    expect(mine).toMatchObject({ status: "paid", paymentRef: "UTR 99881", approvedByName: "Manav Manager", paidByName: "Farah Finance" });
+    const notes = (await emp.get("/notifications")).body.items.map((n: { title: string }) => n.title);
+    expect(notes).toContain("Your ₹452.5 claim is paid");
+  });
+
+  it("rejects with a reason, and lets people cancel a claim nobody has approved", async () => {
+    const a = await claim(emp, "1200", "Team dinner");
+    expect((await mgr.post(`/expenses/${a.body.id}/reject`, { comment: "" })).status).toBe(400);
+    expect((await mgr.post(`/expenses/${a.body.id}/reject`, { comment: "Team dinners come from the team budget" })).status).toBe(200);
+    const b = await claim(emp, "80", "Printouts");
+    expect((await emp.post(`/expenses/${b.body.id}/cancel`)).status).toBe(200);
+    expect((await emp.post(`/expenses/${claimId}/cancel`)).status).toBe(409);
+  });
+
+  it("gives Finance and HR every claim by month and status, with CSV", async () => {
+    const all = await fin.get("/expenses/all?month=2026-12");
+    expect(all.status).toBe(200);
+    expect(all.body.totals.count).toBe(3);
+    const paid = await hr.get("/expenses/all?month=2026-12&status=paid");
+    expect(paid.body.claims).toHaveLength(1);
+    expect((await emp.get("/expenses/all")).status).toBe(403);
+    const csv = await fin.get("/expenses/all.csv?month=2026-12");
+    expect(csv.status).toBe(200);
+    expect(csv.text).toContain("452.50");
+    expect(csv.text.split("\n")).toHaveLength(4);
+  });
+});

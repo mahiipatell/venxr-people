@@ -300,6 +300,12 @@ export default function Home() {
             <Link to="/wfh" className="act"><span className="sq"><Icon name="home" /></span><span className="t3" style={{ fontWeight: 700 }}>Request WFH</span></Link>
           </div>
         )}
+        {!offline && !today.isPending && (
+          <div className="row" style={{ gap: 8 }}>
+            <Link to="/expenses" className="act"><span className="sq ok"><Icon name="wallet" /></span><span className="t3" style={{ fontWeight: 700 }}>Expenses</span></Link>
+            <Link to="/badges" className="act"><span className="sq lil"><Icon name="star" /></span><span className="t3" style={{ fontWeight: 700 }}>Badges</span></Link>
+          </div>
+        )}
         {(me.isManager || me.isHR) && !offline && (
           <div className="row" style={{ gap: 8 }}>
             <Link to="/attendance" className="lnk" style={{ fontSize: 12 }}>My attendance</Link>

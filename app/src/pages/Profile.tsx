@@ -9,6 +9,7 @@ import { useAuth, useMe } from "../lib/auth";
 import { formWithFile, shrinkImage } from "../lib/image";
 import { longYearDate } from "../lib/format";
 import { useThemePref, type ThemePref } from "../lib/theme";
+import { BadgeShelf, GiveSheet } from "./Badges";
 import { Avatar, Banner, EmptyState, ErrorState, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
 
 const RELATIONS = ["Parent", "Spouse", "Sibling", "Friend", "Other"];
@@ -74,11 +75,15 @@ export default function MyProfile() {
           {me.probationEndDate && <Row label="Probation ends" value={longYearDate(me.probationEndDate)} locked last />}
         </section>
 
+        <BadgeShelf userId={me.id} name={me.name} />
         <nav className="list" aria-label="More">
           {me.isHR && <MenuLink to="/admin" icon="sliders" label="HR admin" sub="Employees, onboarding, leave policy" />}
           {(me.isManager || me.isHR) && <MenuLink to="/attendance" icon="clock" label="My attendance" />}
           <MenuLink to="/people" icon="users" label="People" sub="Find anyone at Venxr" />
           <MenuLink to="/org" icon="list" label="Org chart" sub="Who reports to whom" />
+          <MenuLink to="/badges" icon="star" label="Badges" sub="Recognition from across Venxr" />
+          <MenuLink to="/expenses" icon="wallet" label="Expenses" sub="Claim money back, track payment" />
+          {me.isFinance && !me.isManager && !me.isHR && <MenuLink to="/approvals" icon="inbox" label="Approvals" sub="Money checks and expenses to pay" />}
           <MenuLink to="/policies" icon="book" label="HR policies" />
         </nav>
         <button className="btn sec" onClick={() => signOut()}><Icon name="logout" />Sign out</button>
@@ -273,6 +278,8 @@ export function People() {
 
 export function Person() {
   const { id } = useParams();
+  const viewer = useMe();
+  const [giving, setGiving] = useState(false);
   const q = useQuery({ queryKey: ["person", id], queryFn: () => api<any>(`/people/${id}`) });
   const p = q.data;
   return (
@@ -321,9 +328,14 @@ export function Person() {
                 </div>
               </section>
             )}
+            <BadgeShelf userId={p.id} name={p.name} />
+            {p.id !== viewer.id && (
+              <button className="btn sec" onClick={() => setGiving(true)}><Icon name="star" />{viewer.isHR || viewer.isManager ? "Give a badge" : "Nominate for a badge"}</button>
+            )}
           </>
         )}
       </main>
+      {giving && p && <GiveSheet canAward={viewer.isHR || viewer.isManager} to={{ id: p.id, name: p.name }} onClose={() => setGiving(false)} />}
     </>
   );
 }

@@ -23,7 +23,7 @@ filesRouter.get("/:id", async (req, res) => {
 
 export async function saveUpload(
   ownerId: string,
-  kind: "photo" | "document",
+  kind: "photo" | "document" | "receipt",
   file: Express.Multer.File,
   allowed: string[],
 ): Promise<string> {

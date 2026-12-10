@@ -154,6 +154,31 @@ export const policyUploadSchema = z.object({
   note: z.string().trim().max(300).default(""),
 });
 
+/** Badges (M4). */
+export const BADGE_ICONS = ["star", "trophy", "rocket", "bulb", "heart", "target", "users", "medal", "sparkle"] as const;
+export const badgeSchema = z.object({
+  name: z.string().trim().min(2, "Add a name").max(40),
+  icon: z.enum(BADGE_ICONS).default("star"),
+  description: z.string().trim().max(200).default(""),
+});
+export const badgeUpdateSchema = badgeSchema.partial().extend({ active: z.boolean().optional() });
+export const badgeAwardSchema = z.object({
+  badgeId: z.string().uuid(),
+  userId: z.string().uuid(),
+  citation: z.string().trim().min(5, "Say in a line what they did").max(300),
+});
+
+/** Expense claims (M5). Amounts travel in rupees (2 decimals) and are stored in paise. */
+export const EXPENSE_CATEGORIES = ["Travel", "Local conveyance", "Client meeting", "Food", "Office supplies", "Software", "Other"] as const;
+export const expenseSchema = z.object({
+  category: z.enum(EXPENSE_CATEGORIES),
+  amount: z.coerce.number().positive("Enter the amount").max(1_000_000, "That's over Rs 10 lakh. Talk to Finance.")
+    .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "Use up to 2 decimals"),
+  spentOn: isoDate,
+  description: z.string().trim().min(3, "Say what it was for").max(500),
+});
+export const expensePaySchema = z.object({ reference: z.string().trim().max(100).default("") });
+
 export const roleUpdateSchema = z.object({ role: z.enum(ROLES) });
 
 export type CheckInInput = z.infer<typeof checkInSchema>;

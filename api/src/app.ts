@@ -17,6 +17,8 @@ import { approvalsRouter } from "./modules/approvals";
 import { teamRouter } from "./modules/team";
 import { notificationsRouter, locationsRouter } from "./modules/misc";
 import { hrPoliciesRouter, policiesRouter } from "./modules/policyCentre";
+import { badgesRouter, hrBadgesRouter } from "./modules/badges";
+import { expensesRouter } from "./modules/expenses";
 import { hrRouter } from "./modules/hr";
 import { adminRouter } from "./modules/admin";
 import { hrExtraRouter, offboardingRouter } from "./modules/hrExtra";
@@ -80,6 +82,9 @@ export function createApp() {
   app.use("/hr", requireHR, hrRouter);
   app.use("/hr", requireHR, hrExtraRouter);
   app.use("/hr", requireHR, hrPoliciesRouter);
+  app.use("/hr", requireHR, hrBadgesRouter);
+  app.use("/badges", badgesRouter);
+  app.use("/expenses", expensesRouter);
   app.use("/offboarding", offboardingRouter);
   app.use("/admin", requireSuperadmin, adminRouter);
 

@@ -17,6 +17,8 @@ const MyProfile = lazy(() => import("./pages/Profile"));
 const People = lazy(() => import("./pages/Profile").then((m) => ({ default: m.People })));
 const Person = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Person })));
 const OrgChart = lazy(() => import("./pages/Org"));
+const Badges = lazy(() => import("./pages/Badges"));
+const Expenses = lazy(() => import("./pages/Expenses"));
 const Notifications = lazy(() => import("./pages/Info").then((m) => ({ default: m.Notifications })));
 const Policies = lazy(() => import("./pages/Info").then((m) => ({ default: m.Policies })));
 const PolicyDetail = lazy(() => import("./pages/Info").then((m) => ({ default: m.PolicyDetail })));
@@ -60,6 +62,8 @@ export default function App() {
   if (status === "loading") return <Splash />;
   if (status === "signed_out" || !me) return <Login />;
   const lead = me.isManager || me.isHR;
+  // Finance people who aren't managers still tick money checks and mark expenses paid in Approvals.
+  const canApprove = lead || me.isFinance;
 
   return (
     <Routes>
@@ -68,7 +72,7 @@ export default function App() {
         <Route path="requests" element={<MyRequests />} />
         <Route path="profile" element={<MyProfile />} />
         <Route path="attendance" element={<MyAttendance />} />
-        {lead && <Route path="approvals" element={<Approvals />} />}
+        {canApprove && <Route path="approvals" element={<Approvals />} />}
         {lead && <Route path="team/:tab?" element={<Team />} />}
         {/* Employees reach Leave from the bottom bar, so it keeps the bar. */}
         {!lead && <Route path="leave" element={<ApplyLeave />} />}
@@ -81,6 +85,8 @@ export default function App() {
         <Route path="people" element={<People />} />
         <Route path="people/:id" element={<Person />} />
         <Route path="org" element={<OrgChart />} />
+        <Route path="badges" element={<Badges />} />
+        <Route path="expenses" element={<Expenses />} />
         <Route path="policies" element={<Policies />} />
         <Route path="policies/:slug" element={<PolicyDetail />} />
         <Route path="policies/:slug/v/:version" element={<PolicyDetail />} />
