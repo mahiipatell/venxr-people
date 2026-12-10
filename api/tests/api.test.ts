@@ -354,3 +354,12 @@ describe("Input validation never crashes the server", () => {
     for (const r of await Promise.all(cases)) expect(r.status).toBe(400);
   });
 });
+
+describe("Dates stay on the right day", () => {
+  it("returns multi-date requests as plain YYYY-MM-DD strings", async () => {
+    const made = await mgr.post("/days", { kind: "wfh", dates: ["2026-12-22", "2026-12-23"], reason: "Quiet planning days" });
+    expect(made.status).toBe(201);
+    const r = await mgr.get("/days/mine");
+    expect(r.body.requests[0].dates).toEqual(["2026-12-22", "2026-12-23"]);
+  });
+});

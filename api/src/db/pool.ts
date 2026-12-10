@@ -6,6 +6,8 @@ import { config } from "../config";
 // Return DATE columns as plain "YYYY-MM-DD" strings, never as JS Dates,
 // so a work date can't shift by a day when converted between time zones.
 pg.types.setTypeParser(1082, (v) => v);
+// The same for arrays of dates (e.g. the dates of a multi-day WFH request).
+pg.types.setTypeParser(1182, pg.types.getTypeParser(1009));
 // NUMERIC (leave days) as JS numbers.
 pg.types.setTypeParser(1700, (v) => Number(v));
 // BIGINT counts as numbers (they stay far below 2^53 here).
