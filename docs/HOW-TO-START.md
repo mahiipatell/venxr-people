@@ -15,25 +15,28 @@ Prefer a real Android app? Download `venxr-people.apk` from the team's release l
 
 ## 2. Log in
 
-1. Enter your **Venxr work email** and tap **Send code**.
+1. Enter your **Venxr work email** and tap **Email me a code**.
 2. Enter the **6-digit code** from your email. It works for 10 minutes.
-3. Finish the 4 short setup steps: check your details, add a photo, phone and gender, and an emergency contact.
+3. Finish the 3 short setup steps: check your details; add a photo, phone and gender; add an emergency contact.
 
 ## 3. Check in
 
 1. On Home, tap **Check in**.
-2. The first time, read the location note and tap **Allow and check in**, then **Allow** when your phone asks.
+2. The first time, read the location note and tap **Allow location**, then **Allow** when your phone asks.
 3. The counter starts. Tap **Check out** when you finish for the day.
 
 ## 4. Ask for leave or WFH
 
-Go to **Requests** → **Leave**, **WFH** or **On duty** → pick the dates → add a reason → **Send request**. You'll get a notification when your manager decides.
+- **Leave:** tap **Leave** in the bottom bar (or **Apply leave** on Home) → pick the dates → add a reason → **Send to** your manager.
+- **WFH:** on Home tap **Request WFH** → tap each day you want → add a reason → **Send to** your manager.
+
+You'll get a notification when your manager decides. Track everything under **Requests**.
 
 ## If something goes wrong
 
 | Problem | Fix |
 | --- | --- |
-| No code in your inbox | Check **Junk**. Still nothing? Ask HR for a login code. |
+| No code in your inbox | Check **Junk** (and Outlook's **Other** tab). Still nothing? Ask HR: they can show you a login code in HR admin. |
 | "Your account isn't set up yet" | HR hasn't added your email. Ask HR. |
 | "Location is turned off" | iPhone: Settings → Privacy & Security → Location Services → on, then Safari Websites → While Using. Android: tap the lock next to the address bar → Location → Allow. |
 | "Weak GPS signal" | Step near a window, wait a few seconds, try again. |

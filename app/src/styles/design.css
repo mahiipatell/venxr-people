@@ -523,3 +523,11 @@ textarea.in{min-height:96px}
   :root:not([data-theme=dark]) .mtop a{color:var(--soft-ink) !important}
   :root:not([data-theme=dark]) .mtop .links a.on{background:#fff;color:var(--soft-sel-ink) !important}
 }
+
+/* Contrast pass (brief, Appendix A: text at least 4.5:1). Same soft look, a shade darker. */
+:root:not([data-theme=dark]) .hint{color:#666B87}
+:root:not([data-theme=dark]) :is(.top .sub,.top .hi){color:#5B6086}
+:root:not([data-theme=dark]) .in.lock{color:#62677F}
+:root:not([data-theme=dark]) :is(.in::placeholder,.in.ph-t){color:#6E738D}
+:root:not([data-theme=dark]) .side .sec{color:#6B7090}
+:root:not([data-theme=dark]) .side .brand span{color:#5A61AA}
