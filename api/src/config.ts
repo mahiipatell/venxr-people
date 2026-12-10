@@ -16,6 +16,10 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   MAIL_FROM_NAME: z.string().default("Venxr People"),
+  /** Brevo HTTPS email API key: use this on hosts that block SMTP ports. */
+  BREVO_API_KEY: z.string().optional(),
+  /** Sender address for Brevo (must be verified in Brevo). Defaults to SMTP_USER. */
+  MAIL_FROM_EMAIL: z.string().email().optional(),
   SENTRY_DSN: z.string().optional(),
   SUPERADMIN_EMAIL: z.string().email().optional(),
   SUPERADMIN_NAME: z.string().default("Super Admin"),

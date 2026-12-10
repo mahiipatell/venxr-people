@@ -34,6 +34,9 @@ await migrate();
 await initSecret();
 await seedBase();
 
+const { mailerMode } = await import("./lib/mailer");
+console.log(`Login codes are sent by: ${mailerMode}`);
+
 const app = createApp();
 const server = app.listen(config.PORT, () => {
   console.log(`Venxr People API listening on port ${config.PORT}`);
