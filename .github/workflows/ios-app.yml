@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15-intel  # GitHub's Apple-silicon Macs were queuing for 15+ minutes
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
