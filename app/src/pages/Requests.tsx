@@ -45,7 +45,7 @@ export default function MyRequests() {
       kind: "day" as const,
       status: r.status,
       icon: (r.kind === "on_duty" ? "briefcase" : r.kind === "wh_wfh" ? "heart" : "home") as IconName,
-      title: `${r.kind === "on_duty" ? "On duty" : r.kind === "wh_wfh" ? "Women's health WFH" : "WFH"} · ${days(r.dates.length)}`,
+      title: `${r.kind === "on_duty" ? "On duty" : r.kind === "wh_wfh" ? "Women's health" : "WFH"} · ${days(r.dates.length)}`,
       when: dayList(r.dates),
       sort: r.dates[0],
       raw: r,
@@ -72,15 +72,19 @@ export default function MyRequests() {
         <div className="seg" role="tablist" aria-label="Status">
           {(["pending", "approved", "rejected"] as Tab[]).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-              {t[0]!.toUpperCase() + t.slice(1)} {loading ? "" : count(t)}
+              {t[0]!.toUpperCase() + t.slice(1)}<span className="n">{loading || failed ? "–" : count(t)}</span>
             </button>
           ))}
         </div>
         {loading ? (
-          <>
-            <Skeleton h={120} />
-            <Skeleton h={120} />
-          </>
+          <div className="col" aria-busy="true" style={{ gap: 16 }}>
+            {[0, 1, 2].map((k) => (
+              <div key={k} className="card" style={{ gap: 16 }}>
+                <div className="row"><Skeleton w={40} h={40} round /><div className="col" style={{ gap: 8, flex: 1 }}><Skeleton h={16} w="70%" /><Skeleton h={16} w="45%" /></div></div>
+                <Skeleton h={16} w="60%" />
+              </div>
+            ))}
+          </div>
         ) : failed ? (
           <ErrorState
             title="Couldn't load your requests"
@@ -91,10 +95,10 @@ export default function MyRequests() {
             }}
           />
         ) : shown.length === 0 ? (
-          <EmptyState icon="inbox" title={`No ${tab} requests`} body={tab === "pending" ? "Requests you send show here until they're decided." : undefined}>
-            <div className="row" style={{ gap: 8, width: "100%" }}>
-              <Link to="/leave" className="btn sec" style={{ flex: 1 }}>Apply leave</Link>
-              <Link to="/wfh" className="btn sec" style={{ flex: 1 }}>Request WFH</Link>
+          <EmptyState icon="inbox" title={`No ${tab} requests`} body={tab === "pending" ? "Leave and WFH requests waiting for approval show up here." : tab === "approved" ? "Approved leave and WFH show up here." : "Nothing has been turned down."}>
+            <div className="col" style={{ gap: 8, width: "100%" }}>
+              <Link to="/leave" className="btn">Apply leave</Link>
+              <Link to="/wfh" className="btn sec">Request WFH</Link>
             </div>
           </EmptyState>
         ) : (
@@ -152,12 +156,12 @@ function RequestCard({ item }: { item: Item }) {
   }
 
   return (
-    <article className="card" style={{ padding: 16, gap: 8 }}>
+    <article className="card" style={{ gap: 8 }}>
       <div className="row" style={{ alignItems: "flex-start" }}>
-        <span className="ico m"><Icon name={item.icon} /></span>
+        <span className="ico" style={{ width: 40, height: 40 }}><Icon name={item.icon} /></span>
         <div className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
-          <p className="p b">{item.title}</p>
-          <p className="s">{item.when}</p>
+          <h3 className="t3" style={{ fontWeight: 700 }}>{item.title}</h3>
+          <p className="p">{item.when}</p>
         </div>
         <RequestStatus status={item.status} />
       </div>

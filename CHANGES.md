@@ -1,3 +1,19 @@
+# Canvas pass 4: matching Sahil's latest boards (10 Dec 2026, evening)
+
+Went through the shared canvas board by board (Main, E02 to E09, M01 to M04, H01) and brought the app in line:
+- **Login (Main):** navy hero with floating "You're in", "Leave approved" and "WFH approved" cards and the "Work stuff, minus the admin." headline; it shrinks on the code step. Clearer "we don't know this account" message with a "Use a different account" button. Location consent screen reworded ("One quick thing: location").
+- **Onboarding (E02):** new header with a 3-part progress bar, "Step N of 3" and friendlier titles ("Check your details", "Now, a bit about you", "Your emergency person"); rounded footer.
+- **Home (E03 to E05):** check-in toast "You're in. Checked in at …". When a setup or missed check-out banner shows, the ring gets smaller and the leave tiles step aside. Blocked location hides the tiles too. Weekly off shows the next shift. Loading shows the full skeleton. Offline shows the saved balance as grey chips.
+- **Missed check-out form (E03):** scroll wheel for the time you left, plus an optional note for HR.
+- **Apply leave (E06):** "This uses N days." banner wording, and clear red banners when a request is too long or overlaps other leave.
+- **WFH (E06b):** picked days show as white chips with a small remove button; legend says "Leave already booked".
+- **My requests (E07):** count pills in the tabs, bolder card titles, card-shaped loading skeletons, new empty-state text with Apply leave and Request WFH buttons.
+- **Attendance (E08):** legend in one row with counts ("Present 6", "WFH 0", …).
+- **Approvals (M01, M02):** "Loading…" and "Couldn't refresh" subtitles, card-shaped skeletons, reasons shown in quotes.
+- **HR admin (H01):** smaller header buttons, like the canvas.
+
+Kept on purpose (business rules decided earlier): email code instead of "Continue with Google" (Venxr mail is Microsoft); one shared Leave balance instead of separate Casual and Sick tiles; women's health days stay WFH days that managers see as "WFH"; the gender question stays in onboarding; a sick certificate can still be added up to 2 days later, so it doesn't block sending.
+
 # Dark mode and Appearance setting (10 Dec 2026, from the updated canvas)
 
 The updated Venxr People canvas adds **E09 Dark mode: key screens + Appearance setting**. The rest of the canvas matches the v2 UI already in the app.

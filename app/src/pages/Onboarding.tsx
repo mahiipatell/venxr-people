@@ -9,10 +9,11 @@ import { api } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { formWithFile, shrinkImage } from "../lib/image";
 import { longYearDate } from "../lib/format";
-import { Avatar, Banner, ErrorText, Field, Icon, Spinner, TopBar, cx } from "../components/kit";
+import { Avatar, Banner, ErrorText, Field, Icon, Spinner, cx } from "../components/kit";
 
 const RELATIONS = ["Parent", "Spouse", "Sibling", "Friend", "Other"];
-const TITLES = ["Job details", "About you", "Emergency contact"];
+const TITLES = ["Check your details", "Now, a bit about you", "Your emergency person"];
+const HINTS = ["Takes 2 minutes", "Your team sees your photo", "Last one"];
 
 /** "+91 98220 41736" → "98220 41736" for the field next to the fixed +91 box. */
 const localPart = (p: string | null) => (p ?? "").replace(/^\+91\s*/, "");
@@ -78,22 +79,26 @@ export default function Onboarding() {
 
   return (
     <div className="ph">
-      <TopBar title={TITLES[step - 1]} back={step > 1 ? () => setStep((s) => s - 1) : false} bell={false} />
-      <main className="bd">
-        <div className="col" style={{ gap: 8 }}>
-          <div className="r8 sp">
-            <p className="s b" style={{ color: "var(--navy)" }}>Step {step} of 3</p>
-            <p className="s">{TITLES[step - 1]}</p>
-          </div>
-          <div className="prog" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3} aria-label="Onboarding progress">
-            <div style={{ width: `${(step / 3) * 100}%` }} />
+      <header className="top steps">
+        <div className="segs" role="progressbar" aria-valuenow={step} aria-valuemin={1} aria-valuemax={3} aria-label={`Step ${step} of 3`}>
+          {[1, 2, 3].map((n) => <span key={n} className={n <= step ? "on" : undefined} />)}
+        </div>
+        <div className="row">
+          {step > 1 && (
+            <button className="ib edge" aria-label="Back" onClick={() => setStep((s) => s - 1)}><Icon name="back" /></button>
+          )}
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p className="hi">Step {step} of 3 · {HINTS[step - 1]}</p>
+            <h1>{TITLES[step - 1]}</h1>
           </div>
         </div>
+      </header>
+      <main className="bd">
 
         {step === 1 && (
           <>
             <div className="r8 sp">
-              <p className="p muted">Welcome, {me.name.split(" ")[0]}. If something is wrong, tell HR.</p>
+              <p className="p muted">HR filled these in. Spot a mistake? Tell HR.</p>
               <span className="st gry"><Icon name="lock" size="s" />Set by HR</span>
             </div>
             <section className="card" style={{ gap: 0, padding: "0 16px" }} aria-label="Set by HR, read only">
@@ -188,7 +193,7 @@ export default function Onboarding() {
         )}
         <ErrorText error={save.error} />
       </main>
-      <div className="foot" style={{ alignItems: "center" }}>
+      <div className="foot round">
         {step === 1 && <button className="btn busy" onClick={next} disabled={save.isPending}>{save.isPending && <Spinner white />}Next: About you</button>}
         {step === 2 && (
           <>

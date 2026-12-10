@@ -95,7 +95,7 @@ export default function Home() {
       return postOnce<Session>("/attendance/check-in", body);
     },
     onSuccess: (s) => {
-      toast({ text: `Checked in at ${clock(s.inAt)}` });
+      toast({ text: `You're in. Checked in at ${clock(s.inAt)}.` });
       qc.invalidateQueries({ queryKey: ["today"] });
     },
     onError: (e) => {
@@ -151,6 +151,8 @@ export default function Home() {
   const dayOff = data && (data.holiday || isWeekend) && !data.open && !anyway;
   const onFullLeave = data?.leaveToday && data.leaveToday.half === "none";
   const missedToReport = (data?.missedCheckouts ?? []).filter((m) => !m.correctionStatus || m.correctionStatus === "rejected");
+  // E03/E04: when something needs doing first (a banner, or blocked location), the ring shrinks and the leave tiles step aside.
+  const needsAttention = me.onboardingStatus !== "complete" || missedToReport.length > 0;
   const stepsDone = me.onboardingStatus === "invited" ? 1 : me.photoUrl && me.phone && me.gender ? 3 : 2;
 
   return (
@@ -227,18 +229,18 @@ export default function Home() {
                 </p>
               </>
             ) : offline ? (
-              <Ring size="mid">
-                <span className="sq"><Icon name="clock" /></span>
+              <Ring size="big">
                 <p className="t2" style={{ fontSize: 16 }}>Status unknown</p>
                 {lastSynced && <p className="s">Last synced {lastSynced}</p>}
               </Ring>
             ) : dayOff ? (
               <>
                 <Ring size="big">
-                  <span className="sq wait"><Icon name="sun" /></span>
-                  <p className="t2" style={{ fontSize: 18 }}>{data!.holiday ?? "Weekly off"}</p>
+                  <span className="sq lil"><Icon name="sun" /></span>
+                  <p className="t2" style={{ fontSize: 16 }}>{data!.holiday ?? "Weekly off"}</p>
                   <p className="s">No check-in<br />needed today</p>
                 </Ring>
+                <p className="p muted" style={{ textAlign: "center" }}>Next shift: {nextShift(data!.today)} at 9:30 AM</p>
                 <button className="lnk" style={{ alignSelf: "center" }} onClick={() => setAnyway(true)}>Working today? Check in anyway</button>
               </>
             ) : onFullLeave ? (
@@ -248,9 +250,9 @@ export default function Home() {
                 <p className="s">{data!.leaveToday!.typeName} leave<br />today</p>
               </Ring>
             ) : (
-              <Ring size={problem ? "mid" : "big"}>
-                {!problem && <span className="sq"><Icon name="clock" /></span>}
-                <p className="t2" style={{ fontSize: problem ? 16 : 18 }}>{workedToday > 0 ? "Checked out" : "Not checked in"}</p>
+              <Ring size={problem || needsAttention ? "mid" : "big"}>
+                {!problem && !needsAttention && <span className="sq"><Icon name="clock" /></span>}
+                <p className="t2" style={{ fontSize: problem || needsAttention ? 16 : 18 }}>{workedToday > 0 ? "Checked out" : "Not checked in"}</p>
                 <p className="s">{workedToday > 0 ? <>{hoursMinutes(workedToday)}<br />so far today</> : <>Shift 9:30 AM<br />to 6:30 PM</>}</p>
               </Ring>
             )}
@@ -290,9 +292,9 @@ export default function Home() {
           </section>
         )}
 
-        <BalanceChips overview={overview.data} days={daysMine.data} offline={offline} lastSynced={lastSynced} female={me.gender === "female"} />
+        {!today.isPending && !needsAttention && problem?.kind !== "denied" && <BalanceChips overview={overview.data} days={daysMine.data} offline={offline} lastSynced={lastSynced} female={me.gender === "female"} />}
 
-        {!offline && (
+        {!offline && !today.isPending && (
           <div className="row" style={{ gap: 8 }}>
             <Link to="/leave" className="act"><span className="sq lil"><Icon name="cal" /></span><span className="t3" style={{ fontWeight: 700 }}>Apply leave</span></Link>
             <Link to="/wfh" className="act"><span className="sq"><Icon name="home" /></span><span className="t3" style={{ fontWeight: 700 }}>Request WFH</span></Link>
@@ -379,6 +381,21 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
     );
   }
   const b = overview.balance;
+  if (offline) {
+    const wfhLeft = days?.usage?.wfh ? Math.max(0, days.usage.wfh.limit - days.usage.wfh.used) : null;
+    const whLeft = female && days?.usage?.whWfh ? Math.max(0, days.usage.whWfh.limit - days.usage.whWfh.used) : null;
+    return (
+      <section className="col" style={{ gap: 8 }} aria-label="Leave balance">
+        <h2 className="t3">Leave balance</h2>
+        <div className="r8" style={{ flexWrap: "wrap" }}>
+          <span className="chip off">Leave {b.available}</span>
+          {wfhLeft != null && <span className="chip off">WFH {wfhLeft}</span>}
+          {whLeft != null && <span className="chip off">Women's health {whLeft}</span>}
+        </div>
+        {lastSynced && <p className="s">Saved from {lastSynced}. May be out of date.</p>}
+      </section>
+    );
+  }
   const earned = Math.max(b.available, b.credited + b.carriedOver + b.adjustments);
   const wfh = days?.usage?.wfh;
   const wh = days?.usage?.whWfh;
@@ -410,10 +427,22 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
 
 function HomeSkeleton() {
   return (
+    <>
     <section className="card" style={{ alignItems: "center" }} aria-busy="true" aria-label="Loading">
       <div className="sk" style={{ width: 200, height: 200, borderRadius: 999 }} />
       <div className="sk" style={{ width: 160, height: 40, borderRadius: 999 }} />
       <div className="sk" style={{ width: "100%", height: 72, borderRadius: 999 }} />
     </section>
+    <div className="sk" style={{ width: "40%", height: 24 }} />
+    <div className="r8"><div className="sk" style={{ width: 96, height: 40, borderRadius: 999 }} /><div className="sk" style={{ width: 96, height: 40, borderRadius: 999 }} /><div className="sk" style={{ width: 96, height: 40, borderRadius: 999 }} /></div>
+    <div className="r8"><div className="sk" style={{ width: "50%", height: 56, borderRadius: 999 }} /><div className="sk" style={{ width: "50%", height: 56, borderRadius: 999 }} /></div>
+    </>
   );
+}
+
+// Next weekday after today, e.g. "Monday, 14 Dec".
+function nextShift(today: string) {
+  const d = new Date(`${today}T00:00:00Z`);
+  do d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay()));
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
 }

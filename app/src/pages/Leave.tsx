@@ -184,15 +184,25 @@ function LeaveForm({ overview }: { overview: Overview }) {
               <span className="s">{file ? "Tap to replace" : "Up to 10 MB"}</span>
               <input type="file" className="sr" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             </label>
-            <p className="hint">Needed for {type?.name.toLowerCase()} leave over {type?.documentAfterDays} days. You can also add it within 2 days from My requests.</p>
+            <p className="hint"><Icon name="info" size="s" />Needed for {type?.name.toLowerCase()} leave longer than {type?.documentAfterDays} days. You can also add it within 2 days from My requests.</p>
           </div>
         )}
 
         {quote.data && (
           <Banner tone="info" role="status">
             <p className="p">
-              This uses <span className="b">{days(quote.data.days)}</span>. {quote.data.after} left after approval. Until then, {days(quote.data.days)} {quote.data.days === 1 ? "shows" : "show"} as held.
+              <span className="b">This uses {days(quote.data.days)}.</span> {quote.data.after} left after approval. Until then, {days(quote.data.days)} {quote.data.days === 1 ? "shows" : "show"} as held.
             </p>
+          </Banner>
+        )}
+        {quoteError?.code === "TOO_LONG" && (
+          <Banner tone="bad" icon="warn" role="status">
+            <p className="p"><span className="b">Pick {type?.maxDays} {type?.maxDays === 1 ? "day" : "days"} or fewer.</span> For a longer break, send two requests or talk to your manager.</p>
+          </Banner>
+        )}
+        {(quoteError?.code === "OVERLAP" || quoteError?.code === "DAY_CLASH") && (
+          <Banner tone="bad" icon="warn" role="status">
+            <p className="p"><span className="b">These dates are taken.</span> Pick another date, or cancel the other request first from My requests.</p>
           </Banner>
         )}
         {quoteError && !datesError && <Banner tone="bad" role="alert"><p className="p">{quoteError.message}</p></Banner>}

@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { Banner, ErrorText, Field, Icon, Spinner } from "../components/kit";
+import { Banner, ErrorText, Field, Icon, Spinner, cx } from "../components/kit";
 import { LogoMark } from "../components/Logo";
 
 export default function Login() {
@@ -58,21 +58,15 @@ export default function Login() {
 
   return (
     <div className="ph">
-      <main className="bd" style={{ justifyContent: "space-between", padding: "40px 24px" }}>
-        <div className="center" style={{ gap: 24, paddingTop: 72 }}>
-          <LogoMark size={72} />
-          <div className="center" style={{ gap: 8 }}>
-            <h1 className="t0">Venxr People</h1>
-            <p className="p muted" style={{ maxWidth: 280 }}>Check in, apply leave and see your team in one place.</p>
-          </div>
-        </div>
+      <LoginHero compact={step === "code" || Boolean(notSetUp)} />
+      <main className="bd" style={{ justifyContent: "flex-end", padding: "24px 24px 40px", flex: "none" }}>
 
         {step === "email" ? (
           <form className="col" onSubmit={requestCode} noValidate>
             {notSetUp && (
               <Banner tone="bad" role="alert">
-                <p className="t3 b">Your account isn't set up yet</p>
-                <p className="p">Ask HR to add you. Tried with <span className="b">{notSetUp}</span>.</p>
+                <p className="t3 b">Hmm, we don't know this account</p>
+                <p className="p"><span className="b">{notSetUp}</span> isn't on Venxr People. Use your work email, or ask HR to add you.</p>
               </Banner>
             )}
             <Field label="Work email" htmlFor="email">
@@ -94,7 +88,10 @@ export default function Login() {
               {busy ? <Spinner white /> : <Icon name="mail" />}
               {notSetUp ? "Try again" : "Email me a code"}
             </button>
-            <p className="s" style={{ textAlign: "center" }}>Use your Venxr work email. No password needed.</p>
+            {notSetUp && (
+              <button type="button" className="btn sec" onClick={() => { setNotSetUp(null); setEmail(""); }}>Use a different account</button>
+            )}
+            <p className="s" style={{ textAlign: "center" }}>Use your Venxr work email. We'll send a 6-digit code.</p>
           </form>
         ) : (
           <form className="col" onSubmit={verify} noValidate>
@@ -137,21 +134,52 @@ export default function Login() {
   );
 }
 
+/** The navy welcome panel from the design's login: brand, floating cards, headline. */
+function LoginHero({ compact }: { compact?: boolean }) {
+  const cards: { tone: string; icon: "check" | "cal" | "home"; title: string; sub: string; cls: string }[] = [
+    { tone: "#04ca95", icon: "check", title: "You're in", sub: "Checked in at 9:42 AM", cls: "f1" },
+    { tone: "#b8a9fe", icon: "cal", title: "Leave approved", sub: "17 to 18 Dec · Ananya", cls: "f2" },
+    { tone: "#83c2f8", icon: "home", title: "WFH approved", sub: "Tue, 22 Dec", cls: "f3" },
+  ];
+  return (
+    <section className={cx("hero", compact && "compact")}>
+      <div className="r8 brand">
+        <LogoMark size={32} light />
+        <span>Venxr <span style={{ color: "var(--sky)", fontWeight: 500 }}>People</span></span>
+      </div>
+      <div className="ring-deco" aria-hidden="true" />
+      {cards.slice(0, compact ? 2 : 3).map((c) => (
+        <div key={c.title} className={cx("float", c.cls)} style={{ background: c.tone }} aria-hidden="true">
+          <span className="fi"><Icon name={c.icon} /></span>
+          <span className="col" style={{ gap: 0, minWidth: 0, whiteSpace: "nowrap" }}>
+            <span className="ft">{c.title}</span>
+            <span className="fs">{c.sub}</span>
+          </span>
+        </div>
+      ))}
+      <div className="hl">
+        <h1>Work stuff,<br />minus the admin.</h1>
+        <p>{compact ? "One tap each." : "Check in, take leave, see your team. One tap each."}</p>
+      </div>
+    </section>
+  );
+}
+
 /** One-time location consent (design: Main board, third screen). */
 export function LocationConsent({ onAllow, onNotNow, busy }: { onAllow: () => void; onNotNow: () => void; busy?: boolean }) {
   return (
     <div className="ph" style={{ position: "fixed", inset: 0, zIndex: 40, overflow: "auto" }} role="dialog" aria-modal="true" aria-label="Allow location for check-in">
       <main className="bd" style={{ justifyContent: "space-between", padding: "56px 24px 40px" }}>
         <div className="col" style={{ gap: 24 }}>
-          <span className="ico xl"><Icon name="pin" size="l" /></span>
+          <span className="ico xl lil"><Icon name="pin" size="l" /></span>
           <div className="col" style={{ gap: 8 }}>
-            <h1 className="t1">Allow location for check-in</h1>
-            <p className="p muted">We use it to confirm you're at an approved work site.</p>
+            <h1 className="t0">One quick thing: location</h1>
+            <p className="p muted">So we know you're at work when you check in. That's it.</p>
           </div>
-          <div className="col">
-            <div className="row"><span className="ico m"><Icon name="check" /></span><p className="p">Read once, only when you tap <span className="b">Check in</span> or <span className="b">Check out</span></p></div>
-            <div className="row"><span className="ico m"><Icon name="eyeoff" /></span><p className="p">Never tracked in the background</p></div>
-            <div className="row"><span className="ico m"><Icon name="building" /></span><p className="p">Not shared with your team</p></div>
+          <div className="list">
+            <div className="li"><span className="sq lil"><Icon name="check" /></span><p className="p">Read only when you tap <span className="b">Check in</span> or <span className="b">Check out</span></p></div>
+            <div className="li"><span className="sq ok"><Icon name="eyeoff" /></span><p className="p">Never tracked in the background</p></div>
+            <div className="li"><span className="sq"><Icon name="building" /></span><p className="p">Not shared with your team</p></div>
           </div>
         </div>
         <div className="col">

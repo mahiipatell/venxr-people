@@ -16,8 +16,8 @@ const STYLE: Record<string, React.CSSProperties> = {
   corrected: { background: "var(--green-bg)", color: "var(--green-ink)", boxShadow: "inset 0 0 0 2px var(--green-ink)" },
 };
 const LEGEND: [DayState, string][] = [
-  ["present", "Office"],
-  ["wfh", "WFH or On duty"],
+  ["present", "Present"],
+  ["wfh", "WFH"],
   ["leave", "Leave"],
   ["incomplete", "Incomplete"],
   ["corrected", "Corrected by HR"],
@@ -96,12 +96,11 @@ export default function MyAttendance() {
                   );
                 }}
               />
-              <div className="col" style={{ gap: 8 }}>
+              <div className="r8 wrap" style={{ gap: "8px 16px" }}>
                 {LEGEND.map(([k, l]) => (
-                  <div key={k} className="r8 sp">
-                    <span className="r8 s"><span className="legend" style={STYLE[k]} />{l}</span>
-                    <span className="s b">{counts[k] ?? 0}</span>
-                  </div>
+                  <span key={k} className="r8" style={{ font: "500 12px/16px var(--poppins)", color: "var(--ink)" }}>
+                    <span className="legend" style={STYLE[k]} />{l} {counts[k] ?? 0}
+                  </span>
                 ))}
               </div>
             </section>
@@ -139,7 +138,7 @@ export default function MyAttendance() {
 }
 
 function labelFor(s: DayState | undefined) {
-  return { present: "Office", wfh: "WFH", leave: "Leave", incomplete: "Incomplete", corrected: "Corrected by HR", holiday: "Holiday", off: "Weekly off", absent: "No check-in", future: "Upcoming" }[s ?? "future"];
+  return { present: "Present", wfh: "WFH", leave: "Leave", incomplete: "Incomplete", corrected: "Corrected by HR", holiday: "Holiday", off: "Weekly off", absent: "No check-in", future: "Upcoming" }[s ?? "future"];
 }
 
 function DayStatus({ state }: { state: DayState }) {

@@ -114,7 +114,7 @@ export default function RequestWfh() {
               footer={
                 <div className="r8" style={{ gap: 16 }}>
                   <span className="r8 s"><span className="legend picked" />Picked</span>
-                  <span className="r8 s"><span className="legend" style={{ background: "var(--lilac)" }} />Already booked</span>
+                  <span className="r8 s"><span className="legend" style={{ background: "var(--lilac)" }} />Leave already booked</span>
                 </div>
               }
             />
@@ -126,9 +126,10 @@ export default function RequestWfh() {
         {picked.length > 0 && (
           <div className="r8 wrap" aria-label="Picked days">
             {picked.map((d) => (
-              <button key={d} className="chip sel" onClick={() => toggle(d)} aria-label={`Remove ${shortDate(d)}`}>
-                {shortDay(d)}<Icon name="x" size="s" />
-              </button>
+              <span key={d} className="chip" style={{ paddingRight: 8, cursor: "default" }}>
+                {shortDay(d)}
+                <button className="ib" style={{ width: 24, height: 24 }} onClick={() => toggle(d)} aria-label={`Remove ${shortDate(d)}`}><Icon name="x" size="s" /></button>
+              </span>
             ))}
           </div>
         )}
@@ -138,7 +139,7 @@ export default function RequestWfh() {
             <input id="why" className="in" maxLength={500} placeholder={kind === "wfh" ? "Plumber visit at home" : "Client meeting in Mumbai"} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         )}
-        {submit.error && <Banner tone="bad" role="alert"><p className="p">{submit.error.message}</p></Banner>}
+        {submit.error && <Banner tone="bad" icon="warn" role="alert"><p className="p">{submit.error.message}</p></Banner>}
       </main>
       <footer className="foot">
         {blocker && <p className="errt" style={{ justifyContent: "center" }}><Icon name="warn" size="s" />{blocker}</p>}

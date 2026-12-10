@@ -93,10 +93,10 @@ export default function Approvals() {
 
   return (
     <>
-      <TopBar title="Approvals" sub={q.data ? (items.length ? `${items.length} waiting for you` : "Nothing waiting") : " "} />
+      <TopBar title="Approvals" sub={q.data ? (items.length ? `${items.length} waiting for you` : "Nothing waiting") : q.error ? "Couldn't refresh" : "Loading…"} />
       <main className="bd pb">
         {failed && (
-          <Banner tone="bad" role="alert">
+          <Banner tone="bad" icon="warn" role="alert">
             <p className="p"><span className="b">Approve didn't go through.</span> {firstName(failed.item.userName)}'s {what(failed.item)} is still pending. {failed.message}</p>
             <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => approve(failed.item)}><Icon name="retry" size="s" />Retry approve</button>
           </Banner>
@@ -104,9 +104,17 @@ export default function Approvals() {
         {(tasks.data?.tasks ?? []).map((t) => <ClearanceCard key={`${t.userId}-${t.kind}`} task={t} />)}
 
         {q.isPending ? (
-          <><Skeleton h={200} /><Skeleton h={200} /></>
+          <div className="col" aria-busy="true" style={{ gap: 16 }}>
+            {[0, 1].map((k) => (
+              <div key={k} className="card" style={{ gap: 16 }}>
+                <div className="row"><Skeleton w={40} h={40} round /><div className="col" style={{ gap: 8, flex: 1 }}><Skeleton h={16} w="60%" /><Skeleton h={16} w="40%" /></div></div>
+                <Skeleton h={40} />
+                <div className="row" style={{ gap: 8 }}><Skeleton h={40} round /><Skeleton h={40} round /></div>
+              </div>
+            ))}
+          </div>
         ) : q.error ? (
-          <EmptyState icon="warn" tone="bad" title="Couldn't load approvals" body="Check your internet connection and try again.">
+          <EmptyState icon="warn" tone="bad" title="Couldn't load approvals" body="Check your internet connection and try again. Nothing you did is lost.">
             <button className="btn" style={{ width: "auto" }} onClick={() => q.refetch()}><Icon name="retry" />Try again</button>
           </EmptyState>
         ) : items.length === 0 ? (
@@ -138,7 +146,7 @@ export default function Approvals() {
                   <p className="s">{item.kind === "leave" ? dayRange(item.startDate, item.endDate) : dayList(item.dates)}</p>
                   {item.kind === "leave" && <p className="s">Balance {item.balance} left · {Math.round((item.balance - item.days) * 10) / 10} after this</p>}
                 </div>
-                {item.reason && <blockquote className="quote">{item.reason}</blockquote>}
+                {item.reason && <blockquote className="quote">“{item.reason}”</blockquote>}
                 {item.documentUrl && <a className="lnk" href={fileUrl(item.documentUrl)!} target="_blank" rel="noreferrer"><Icon name="file" size="s" /> Medical certificate</a>}
                 {item.documentNeeded && (
                   <p className={item.documentOverdue ? "errt" : "hint"}>

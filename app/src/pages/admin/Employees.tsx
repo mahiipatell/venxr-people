@@ -54,8 +54,8 @@ export function Employees() {
         sub={summary ? `${summary.active} active${summary.lastAdded ? ` · last added ${longYearDate(String(summary.lastAdded).slice(0, 10))}` : ""}` : " "}
         actions={
           <>
-            <Link to="/admin/employees/import" className="btn sec" style={{ width: "auto" }}><Icon name="upload" />Upload CSV</Link>
-            <Link to="/admin/employees/new" className="btn" style={{ width: "auto" }}><Icon name="plus" />Add employee</Link>
+            <Link to="/admin/employees/import" className="btn sec sm"><Icon name="upload" size="s" />Upload CSV</Link>
+            <Link to="/admin/employees/new" className="btn sm"><Icon name="plus" size="s" />Add employee</Link>
           </>
         }
       />

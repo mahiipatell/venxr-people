@@ -1,5 +1,5 @@
 // Missed check-out (design: E03 form). The employee says when they left; HR approves.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -9,7 +9,7 @@ import type { Today } from "./Home";
 
 const REASONS = ["Forgot to check out", "Phone died", "Left from client site", "Other"];
 const HOURS = Array.from({ length: 12 }, (_, i) => i + 1);
-const MINUTES = [0, 15, 30, 45];
+const MINUTES = Array.from({ length: 12 }, (_, i) => i * 5);
 
 export default function MissedCheckout() {
   const { id } = useParams();
@@ -59,27 +59,21 @@ function MissedForm({ day }: { day: { id: string; workDate: string; inAt: string
   return (
     <>
       <main className="bd">
-        <section className="card" style={{ flexDirection: "row", alignItems: "center", gap: 16, padding: 16 }}>
-          <span className="ico m wait" style={{ background: "var(--amber-bg)" }}><Icon name="clock" /></span>
+        <div className="li" style={{ cursor: "default" }}>
+          <Icon name="cal" />
           <div className="col" style={{ gap: 0 }}>
-            <p className="p b">{dayTitle(day.workDate)}</p>
-            <p className="s">Checked in at {clock(day.inAt)} · no check-out</p>
+            <p className="t3">{dayTitle(day.workDate)}</p>
+            <p className="s">Checked in {clock(day.inAt)}</p>
           </div>
-        </section>
+        </div>
 
         <div className="f">
-          <span className="fl" id="tl">When did you leave?<span className="req" aria-hidden="true">*</span></span>
-          <div className="row" style={{ gap: 8 }} role="group" aria-labelledby="tl">
-            <select className="in" aria-label="Hour" value={hour} onChange={(e) => setHour(Number(e.target.value))}>
-              {HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
-            </select>
-            <select className="in" aria-label="Minute" value={minute} onChange={(e) => setMinute(Number(e.target.value))}>
-              {MINUTES.map((m) => <option key={m} value={m}>{String(m).padStart(2, "0")}</option>)}
-            </select>
-            <div className="seg" style={{ flex: "none", padding: 4 }} role="radiogroup" aria-label="AM or PM">
-              <button role="radio" aria-checked={!pm} className={!pm ? "on" : ""} onClick={() => setPm(false)}>AM</button>
-              <button role="radio" aria-checked={pm} className={pm ? "on" : ""} onClick={() => setPm(true)}>PM</button>
-            </div>
+          <span className="fl" id="tl">What time did you leave?<span className="req" aria-hidden="true">*</span></span>
+          <div className="wheelbox" role="group" aria-labelledby="tl">
+            <div className="band" aria-hidden="true" />
+            <Wheel label="Hour" values={HOURS} value={hour} onChange={setHour} fmt={(v) => String(v)} />
+            <Wheel label="Minute" values={MINUTES} value={minute} onChange={setMinute} fmt={(v) => String(v).padStart(2, "0")} />
+            <Wheel label="AM or PM" values={[0, 1]} value={pm ? 1 : 0} onChange={(v) => setPm(v === 1)} fmt={(v) => (v ? "PM" : "AM")} />
           </div>
         </div>
 
@@ -92,8 +86,8 @@ function MissedForm({ day }: { day: { id: string; workDate: string; inAt: string
           </div>
         </div>
 
-        <Field label={reason === "Other" ? "Note" : "Note (optional)"} required={reason === "Other"} htmlFor="note">
-          <input id="note" className="in" maxLength={300} placeholder="Left at 6:30 after the client call" value={note} onChange={(e) => setNote(e.target.value)} />
+        <Field label={reason === "Other" ? "Note for HR" : "Note for HR (optional)"} required={reason === "Other"} htmlFor="note">
+          <textarea id="note" className="in" maxLength={300} placeholder="Anything HR should know" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
         {send.error && <Banner tone="bad" role="alert"><p className="p">{send.error.message}</p></Banner>}
       </main>
@@ -104,5 +98,54 @@ function MissedForm({ day }: { day: { id: string; workDate: string; inAt: string
         <p className="s" style={{ textAlign: "center" }}>{dayTitle(day.workDate).split(", ")[1]} counts as Incomplete (0 min) until HR approves.</p>
       </footer>
     </>
+  );
+}
+
+const ROW = 56;
+
+/** Scroll wheel (design: E03 missed check-out form): three rows, the middle one is picked. */
+function Wheel({ label, values, value, onChange, fmt }: { label: string; values: number[]; value: number; onChange: (v: number) => void; fmt: (v: number) => string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    const i = values.indexOf(value);
+    if (ref.current && i >= 0) ref.current.scrollTop = i * ROW;
+    // Only on first render: after that the wheel drives the value.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const go = (i: number) => {
+    const v = values[Math.max(0, Math.min(values.length - 1, i))]!;
+    onChange(v);
+    ref.current?.scrollTo({ top: values.indexOf(v) * ROW, behavior: "smooth" });
+  };
+  return (
+    <div
+      ref={ref}
+      className="wheel"
+      role="listbox"
+      aria-label={label}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          go(values.indexOf(value) + (e.key === "ArrowDown" ? 1 : -1));
+        }
+      }}
+      onScroll={() => {
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => {
+          const v = values[Math.max(0, Math.min(values.length - 1, Math.round((ref.current?.scrollTop ?? 0) / ROW)))]!;
+          if (v !== value) onChange(v);
+        }, 90);
+      }}
+    >
+      <div className="pad" aria-hidden="true" />
+      {values.map((v) => (
+        <button key={v} type="button" role="option" aria-selected={v === value} className={v === value ? "on" : undefined} onClick={() => go(values.indexOf(v))}>
+          {fmt(v)}
+        </button>
+      ))}
+      <div className="pad" aria-hidden="true" />
+    </div>
   );
 }
