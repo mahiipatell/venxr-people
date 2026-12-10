@@ -1,0 +1,55 @@
+# Builds the Android app (the hybrid APK) from the same code as the web app,
+# on every push to main. Download it from the run's artifacts or the "latest-apk" release.
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "shared/**", ".github/workflows/android-apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install
+        run: npm ci --workspace=app --workspace=shared
+      - name: Build the web app
+        run: npm run build --workspace=app
+        env:
+          # Public values (the API address and Sentry's client key are visible in any web app).
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://venxr-people-api.onrender.com' }}
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN || 'https://e48a23dedf886f03a027ef502478c001@o4512575998656512.ingest.us.sentry.io/4512576505315328' }}
+      - name: Copy it into the Android project
+        working-directory: app
+        run: npx cap sync android
+      - name: Build the APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Name the file
+        run: cp app/android/app/build/outputs/apk/debug/app-debug.apk venxr-people.apk
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: venxr-people-apk
+          path: venxr-people.apk
+      - name: Publish as the latest-apk release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-apk
+          name: Venxr People (Android)
+          body: "Install on Android: download venxr-people.apk on the phone, open it, and allow installing from this source."
+          prerelease: true
+          files: venxr-people.apk

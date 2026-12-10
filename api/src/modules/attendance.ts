@@ -1,0 +1,250 @@
+// GPS attendance. Location is read only at check-in and check-out, after consent.
+// The server, not the phone, decides whether a check-in is inside the geofence.
+import { Router } from "express";
+import {
+  CORRECTION_WINDOW_DAYS,
+  MAX_GPS_ACCURACY_M,
+  MISSED_CHECKOUT_HOURS,
+  addDays,
+  checkInSchema,
+  checkOutSchema,
+  correctionSchema,
+  distanceMeters,
+  istDateTime,
+  shortDate,
+  toISTTime,
+} from "@venxr/shared";
+import { one, pool, query, tx } from "../db/pool";
+import { AppError, badRequest, conflict, forbidden, notFound } from "../lib/errors";
+import { now, todayIST } from "../lib/clock";
+import { parse } from "../lib/validate";
+import { notifyHR } from "../lib/notify";
+import { me } from "../middleware/auth";
+
+export const attendanceRouter = Router();
+
+export const LOCATION_CONSENT_VERSION = 1;
+
+/** Sessions left open 16 hours after check-in become "Incomplete" and count 0 minutes. */
+export async function closeStaleSessions(userId?: string): Promise<number> {
+  const res = await pool.query(
+    `UPDATE attendance_sessions SET status = 'incomplete', minutes = 0
+     WHERE status = 'open' AND in_at < $1 ${userId ? "AND user_id = $2" : ""}`,
+    userId
+      ? [new Date(now().getTime() - MISSED_CHECKOUT_HOURS * 3_600_000), userId]
+      : [new Date(now().getTime() - MISSED_CHECKOUT_HOURS * 3_600_000)],
+  );
+  return res.rowCount ?? 0;
+}
+
+const SESSION_COLUMNS = `s.id, s.work_date AS "workDate", s.mode, s.location_id AS "locationId",
+  l.name AS "locationName", s.in_at AS "inAt", s.out_at AS "outAt", s.status, s.minutes`;
+
+/** Today's state for the Home screen, in one request. */
+attendanceRouter.get("/today", async (req, res) => {
+  const user = me(req);
+  await closeStaleSessions(user.id);
+  const today = todayIST();
+  const [sessions, locations, consent, dayReq, leave, missed] = await Promise.all([
+    query(
+      `SELECT ${SESSION_COLUMNS} FROM attendance_sessions s LEFT JOIN locations l ON l.id = s.location_id
+       WHERE s.user_id = $1 AND (s.work_date = $2 OR s.status = 'open') ORDER BY s.in_at`,
+      [user.id, today],
+    ),
+    query(
+      `SELECT id, name, type, lat, lng, radius_m AS "radiusM" FROM locations WHERE active ORDER BY type, name`,
+    ),
+    one("SELECT version FROM consents WHERE user_id = $1 AND kind = 'location'", [user.id]),
+    one<{ kind: string }>(
+      "SELECT kind FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved'",
+      [user.id, today],
+    ),
+    one<{ half: string; typeName: string }>(
+      `SELECT l.half, t.name AS "typeName" FROM leave_requests l JOIN leave_types t ON t.id = l.leave_type_id
+       WHERE l.user_id = $1 AND l.status = 'approved' AND $2 BETWEEN l.start_date AND l.end_date LIMIT 1`,
+      [user.id, today],
+    ),
+    // Incomplete days the person can still report, newest first.
+    query(
+      `SELECT s.id, s.work_date AS "workDate", s.in_at AS "inAt", c.status AS "correctionStatus"
+       FROM attendance_sessions s LEFT JOIN checkout_corrections c ON c.session_id = s.id
+       WHERE s.user_id = $1 AND s.status = 'incomplete' AND s.work_date >= $2
+       ORDER BY s.work_date DESC`,
+      [user.id, addDays(today, -CORRECTION_WINDOW_DAYS)],
+    ),
+  ]);
+  const open = sessions.find((s) => s.status === "open") ?? null;
+  const closedMinutes = sessions
+    .filter((s) => s.workDate === today && s.status !== "open")
+    .reduce((sum, s) => sum + s.minutes, 0);
+  res.json({
+    today,
+    serverTime: now().toISOString(),
+    sessions,
+    open,
+    closedMinutes,
+    locations,
+    consentGiven: Boolean(consent && consent.version >= LOCATION_CONSENT_VERSION),
+    approvedDay: dayReq ? (dayReq.kind === "on_duty" ? "on_duty" : "wfh") : null,
+    leaveToday: leave ? { half: leave.half, typeName: leave.typeName } : null,
+    missedCheckouts: missed,
+  });
+});
+
+attendanceRouter.post("/check-in", async (req, res) => {
+  const user = me(req);
+  const input = parse(checkInSchema, req.body);
+  const today = todayIST();
+
+  const consent = await one("SELECT version FROM consents WHERE user_id = $1 AND kind = 'location'", [user.id]);
+  if (!consent) throw forbidden("Allow location use first.");
+  await closeStaleSessions(user.id);
+
+  const openSession = await one<{ inAt: Date }>(
+    `SELECT in_at AS "inAt" FROM attendance_sessions WHERE user_id = $1 AND status = 'open'`,
+    [user.id],
+  );
+  if (openSession) {
+    throw conflict("ALREADY_IN", `You're already checked in since ${formatTime(openSession.inAt)}.`);
+  }
+
+  const fullDayLeave = await one(
+    `SELECT 1 FROM leave_requests WHERE user_id = $1 AND status = 'approved' AND half = 'none'
+     AND $2 BETWEEN start_date AND end_date`,
+    [user.id, today],
+  );
+  if (fullDayLeave) throw conflict("ON_LEAVE", "You're on leave today. Cancel the leave first if you're working.");
+
+  let mode: "office" | "client" | "wfh" | "on_duty";
+  let locationId: string | null = null;
+
+  if (input.mode === "office") {
+    if (input.accuracy > MAX_GPS_ACCURACY_M) {
+      throw badRequest("WEAK_GPS", "Weak GPS signal. Step near a window and try again.", { accuracy: input.accuracy });
+    }
+    const locations = await query<{ id: string; name: string; type: "office" | "client"; lat: number; lng: number; radiusM: number }>(
+      `SELECT id, name, type, lat, lng, radius_m AS "radiusM" FROM locations WHERE active`,
+    );
+    if (locations.length === 0) throw badRequest("NO_LOCATIONS", "No office location is set up yet. Ask HR.");
+    const withDistance = locations
+      .map((l) => ({ ...l, distance: distanceMeters(input.lat, input.lng, l.lat, l.lng) }))
+      .sort((a, b) => a.distance - b.distance);
+    const chosen = input.locationId ? withDistance.find((l) => l.id === input.locationId) : withDistance[0];
+    if (!chosen) throw badRequest("BAD_LOCATION", "That location isn't available. Pick another one.");
+    if (chosen.distance > chosen.radiusM) {
+      const approved = await one(
+        "SELECT 1 FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved'",
+        [user.id, today],
+      );
+      throw new AppError(
+        400,
+        "OUTSIDE",
+        `You're ${Math.round(chosen.distance)} m from ${chosen.name}. Move closer${approved ? " or check in as WFH" : " or request WFH"}.`,
+        { distance: Math.round(chosen.distance), locationName: chosen.name },
+      );
+    }
+    mode = chosen.type === "client" ? "client" : "office";
+    locationId = chosen.id;
+  } else {
+    const kinds = input.mode === "wfh" ? ["wfh", "wh_wfh"] : ["on_duty"];
+    const approved = await one(
+      "SELECT 1 FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved' AND kind = ANY($3)",
+      [user.id, today, kinds],
+    );
+    if (!approved) {
+      throw forbidden(
+        input.mode === "wfh"
+          ? "You don't have approved WFH today. Check in at the office or request WFH."
+          : "You don't have an approved On duty day today.",
+      );
+    }
+    mode = input.mode;
+  }
+
+  try {
+    const session = await one(
+      `INSERT INTO attendance_sessions (user_id, work_date, mode, location_id, in_at, in_lat, in_lng, in_accuracy)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING id, work_date AS "workDate", mode, location_id AS "locationId", in_at AS "inAt", status`,
+      [user.id, today, mode, locationId, now(), input.lat, input.lng, input.accuracy],
+    );
+    res.status(201).json(session);
+  } catch (err) {
+    // Two taps at the same moment: the database lets only one through.
+    if ((err as { code?: string }).code === "23505") {
+      const existing = await one<{ inAt: Date }>(
+        `SELECT in_at AS "inAt" FROM attendance_sessions WHERE user_id = $1 AND status = 'open'`,
+        [user.id],
+      );
+      throw conflict("ALREADY_IN", `You're already checked in since ${existing ? formatTime(existing.inAt) : "earlier"}.`);
+    }
+    throw err;
+  }
+});
+
+attendanceRouter.post("/check-out", async (req, res) => {
+  const user = me(req);
+  const input = parse(checkOutSchema, req.body);
+  await closeStaleSessions(user.id);
+  const t = now();
+  const session = await one(
+    `UPDATE attendance_sessions
+     SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed',
+         minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int
+     WHERE user_id = $1 AND status = 'open'
+     RETURNING id, work_date AS "workDate", mode, in_at AS "inAt", out_at AS "outAt", status, minutes`,
+    [user.id, t, input.lat ?? null, input.lng ?? null, input.accuracy ?? null],
+  );
+  if (!session) throw conflict("NOT_CHECKED_IN", "You're not checked in.");
+  res.json(session);
+});
+
+attendanceRouter.get("/history", async (req, res) => {
+  const user = me(req);
+  const month = typeof req.query.month === "string" && /^\d{4}-\d{2}$/.test(req.query.month) ? req.query.month : todayIST().slice(0, 7);
+  const sessions = await query(
+    `SELECT ${SESSION_COLUMNS}, c.status AS "correctionStatus"
+     FROM attendance_sessions s LEFT JOIN locations l ON l.id = s.location_id
+     LEFT JOIN checkout_corrections c ON c.session_id = s.id
+     WHERE s.user_id = $1 AND to_char(s.work_date, 'YYYY-MM') = $2 ORDER BY s.in_at DESC`,
+    [user.id, month],
+  );
+  res.json({ month, sessions });
+});
+
+/** The employee reports the real check-out time of an Incomplete day. HR then decides. */
+attendanceRouter.post("/:id/correction", async (req, res) => {
+  const user = me(req);
+  const input = parse(correctionSchema, req.body);
+  const session = await one<{ id: string; workDate: string; inAt: Date; status: string }>(
+    `SELECT id, work_date AS "workDate", in_at AS "inAt", status FROM attendance_sessions WHERE id = $1 AND user_id = $2`,
+    [req.params.id, user.id],
+  );
+  if (!session) throw notFound();
+  if (session.status !== "incomplete") throw badRequest("NOT_INCOMPLETE", "Only an incomplete day needs a correction.");
+  if (session.workDate < addDays(todayIST(), -CORRECTION_WINDOW_DAYS)) {
+    throw badRequest("TOO_LATE", `Missed check-outs must be reported within ${CORRECTION_WINDOW_DAYS} days. Contact HR.`);
+  }
+  let out = istDateTime(session.workDate, input.outTime);
+  if (out <= session.inAt) out = new Date(out.getTime() + 86_400_000); // after midnight
+  if (out.getTime() - session.inAt.getTime() > MISSED_CHECKOUT_HOURS * 3_600_000) {
+    throw badRequest("TOO_LONG", "That check-out time is too long after check-in. Check the time.");
+  }
+  await tx(async (client) => {
+    const existing = await one<{ status: string }>("SELECT status FROM checkout_corrections WHERE session_id = $1", [session.id], client);
+    if (existing && existing.status !== "rejected") throw conflict("ALREADY_REPORTED", "You've already reported this day.");
+    if (existing) await client.query("DELETE FROM checkout_corrections WHERE session_id = $1", [session.id]);
+    await client.query(
+      `INSERT INTO checkout_corrections (session_id, user_id, requested_out_at, reason) VALUES ($1, $2, $3, $4)`,
+      [session.id, user.id, out, input.reason],
+    );
+    await notifyHR("Missed check-out to review", `${user.name}, ${shortDate(session.workDate)}`, "/admin/corrections", client);
+  });
+  res.status(201).json({ ok: true });
+});
+
+function formatTime(d: Date): string {
+  const [h, m] = toISTTime(d).split(":").map(Number);
+  const suffix = h >= 12 ? "PM" : "AM";
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${suffix}`;
+}

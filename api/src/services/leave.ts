@@ -1,0 +1,255 @@
+// Leave and approval rules on the server side: balances, request checks and who approves.
+import {
+  DEFAULT_LEAVE_SETTINGS,
+  addDays,
+  balanceForYear,
+  countLeaveDays,
+  leaveYearOf,
+  leaveYearRange,
+  shortDate,
+  workingDates,
+  type HalfDay,
+  type LeaveSettings,
+  type YearActivity,
+} from "@venxr/shared";
+import type { Db } from "../db/pool";
+import { one, pool, query } from "../db/pool";
+import { badRequest, conflict } from "../lib/errors";
+import { todayIST } from "../lib/clock";
+
+export interface LeaveType {
+  id: string;
+  code: string;
+  name: string;
+  noticeDays: number;
+  maxDays: number | null;
+  halfDayAllowed: boolean;
+  documentAfterDays: number | null;
+  backdateDays: number;
+  active: boolean;
+}
+
+const LEAVE_TYPE_COLUMNS = `id, code, name, notice_days AS "noticeDays", max_days AS "maxDays",
+  half_day_allowed AS "halfDayAllowed", document_after_days AS "documentAfterDays",
+  backdate_days AS "backdateDays", active`;
+
+export async function leaveTypes(db: Db = pool, activeOnly = true): Promise<LeaveType[]> {
+  return query<LeaveType>(
+    `SELECT ${LEAVE_TYPE_COLUMNS} FROM leave_types ${activeOnly ? "WHERE active" : ""} ORDER BY sort_order, name`,
+    [],
+    db,
+  );
+}
+
+export async function leaveSettings(db: Db = pool): Promise<LeaveSettings> {
+  const row = await one<LeaveSettings>(
+    `SELECT monthly_credit AS "monthlyCredit", probation_credit AS "probationCredit",
+            carry_over_max AS "carryOverMax", year_start_month AS "yearStartMonth"
+     FROM leave_settings WHERE id = 1`,
+    [],
+    db,
+  );
+  return row ?? DEFAULT_LEAVE_SETTINGS;
+}
+
+export async function holidaySet(from: string, to: string, db: Db = pool): Promise<Set<string>> {
+  const rows = await query<{ date: string }>("SELECT date FROM holidays WHERE date BETWEEN $1 AND $2", [from, to], db);
+  return new Set(rows.map((r) => r.date));
+}
+
+interface PersonForLeave {
+  id: string;
+  joiningDate: string;
+  probationEndDate: string | null;
+}
+
+export interface BalanceSummary {
+  leaveYear: number;
+  yearStart: string;
+  yearEnd: string;
+  credited: number;
+  carriedOver: number;
+  used: number;
+  adjustments: number;
+  balance: number;
+  held: number;
+  available: number;
+}
+
+/** A person's balance for a leave year (the current one by default). */
+export async function balanceFor(person: PersonForLeave, leaveYear?: number, db: Db = pool): Promise<BalanceSummary> {
+  const settings = await leaveSettings(db);
+  const today = todayIST();
+  const year = leaveYear ?? leaveYearOf(today, settings.yearStartMonth);
+  const { start, end } = leaveYearRange(year, settings.yearStartMonth);
+  // Credits so far: up to today in the current year, the whole year for past ones,
+  // and only the first month for a future year.
+  const asOf = today < start ? start : today > end ? end : today;
+
+  const rows = await query<{ leaveYear: number; used: number; held: number; adjustments: number }>(
+    `SELECT leave_year AS "leaveYear",
+            sum(days) FILTER (WHERE status = 'approved') AS used,
+            sum(days) FILTER (WHERE status = 'pending') AS held,
+            0 AS adjustments
+     FROM leave_requests WHERE user_id = $1 AND status IN ('approved', 'pending') GROUP BY leave_year
+     UNION ALL
+     SELECT leave_year, 0, 0, sum(delta) FROM leave_adjustments WHERE user_id = $1 GROUP BY leave_year`,
+    [person.id],
+    db,
+  );
+  const activity = new Map<number, YearActivity>();
+  let held = 0;
+  for (const r of rows) {
+    const a = activity.get(r.leaveYear) ?? { used: 0, adjustments: 0 };
+    a.used += Number(r.used ?? 0);
+    a.adjustments += Number(r.adjustments ?? 0);
+    activity.set(r.leaveYear, a);
+    if (r.leaveYear === year) held += Number(r.held ?? 0);
+  }
+  const b = balanceForYear({
+    joiningDate: person.joiningDate,
+    probationEndDate: person.probationEndDate,
+    leaveYear: year,
+    asOf,
+    activity,
+    settings,
+  });
+  return {
+    leaveYear: year,
+    yearStart: start,
+    yearEnd: end,
+    ...b,
+    held,
+    available: Math.round((b.balance - held) * 100) / 100,
+  };
+}
+
+export interface LeaveQuote {
+  days: number;
+  available: number;
+  after: number;
+  documentRequired: boolean;
+  leaveYear: number;
+}
+
+/**
+ * Checks a leave request against every rule and returns what it costs.
+ * Throws a clear, human message for the first rule it breaks.
+ */
+export async function checkLeaveRequest(
+  person: PersonForLeave,
+  input: { leaveTypeId: string; startDate: string; endDate: string; half: HalfDay },
+  db: Db = pool,
+  ignoreRequestId?: string,
+): Promise<LeaveQuote> {
+  const type = (await leaveTypes(db)).find((t) => t.id === input.leaveTypeId);
+  if (!type) throw badRequest("BAD_TYPE", "Pick a leave type.");
+  const settings = await leaveSettings(db);
+  const today = todayIST();
+  const { startDate, endDate, half } = input;
+
+  if (endDate < startDate) throw badRequest("BAD_DATES", "The end date can't be before the start date.");
+  const year = leaveYearOf(startDate, settings.yearStartMonth);
+  if (leaveYearOf(endDate, settings.yearStartMonth) !== year) {
+    throw badRequest("CROSSES_YEAR_END", "A request can't cross 31 March. Split it into two requests.");
+  }
+  if (startDate < person.joiningDate) throw badRequest("BEFORE_JOINING", "That date is before your joining date.");
+  if (half !== "none" && !type.halfDayAllowed) throw badRequest("NO_HALF_DAY", `${type.name} leave can't be a half day.`);
+
+  if (type.noticeDays > 0) {
+    const earliest = addDays(today, type.noticeDays);
+    if (startDate < earliest) {
+      throw badRequest(
+        "NOTICE",
+        `${type.name} leave needs ${type.noticeDays} days' notice. The earliest date is ${shortDate(earliest)}.`,
+        { earliest },
+      );
+    }
+  } else {
+    const latestPast = addDays(today, -type.backdateDays);
+    if (startDate < latestPast) {
+      throw badRequest(
+        "TOO_LATE",
+        type.backdateDays > 0
+          ? `${type.name} leave can be applied for up to ${type.backdateDays} days after. The earliest date is ${shortDate(latestPast)}.`
+          : `${type.name} leave can't be for a past date.`,
+      );
+    }
+  }
+
+  const holidays = await holidaySet(startDate, endDate, db);
+  const days = countLeaveDays(startDate, endDate, half, holidays);
+  if (days <= 0) throw badRequest("NO_WORKING_DAYS", "Those dates are all weekends or holidays.");
+  if (type.maxDays !== null && days > type.maxDays) {
+    throw badRequest("TOO_LONG", `${type.name} leave allows at most ${type.maxDays} days in one request.`);
+  }
+
+  // No overlap with other leave. Two half days on the same date are fine if they're different halves.
+  const overlap = await one<{ startDate: string; endDate: string; half: HalfDay }>(
+    `SELECT start_date AS "startDate", end_date AS "endDate", half FROM leave_requests
+     WHERE user_id = $1 AND status IN ('pending', 'approved') AND start_date <= $3 AND end_date >= $2
+       AND ($4::uuid IS NULL OR id <> $4)
+       AND NOT (half <> 'none' AND $5 <> 'none' AND half <> $5 AND start_date = end_date AND start_date = $2::date AND $2 = $3)
+     ORDER BY start_date LIMIT 1`,
+    [person.id, startDate, endDate, ignoreRequestId ?? null, half],
+    db,
+  );
+  if (overlap) {
+    const clash = overlap.startDate > startDate ? overlap.startDate : startDate;
+    throw conflict("OVERLAP", `You already have leave on ${shortDate(clash)}.`);
+  }
+  const dates = workingDates(startDate, endDate, holidays);
+  const dayClash = await one<{ date: string; kind: string }>(
+    `SELECT date, kind FROM day_requests WHERE user_id = $1 AND status IN ('pending', 'approved') AND date = ANY($2::date[])
+     ORDER BY date LIMIT 1`,
+    [person.id, dates],
+    db,
+  );
+  if (dayClash) {
+    const what = dayClash.kind === "on_duty" ? "On duty" : "WFH";
+    throw conflict("DAY_CLASH", `You have ${what} on ${shortDate(dayClash.date)}. Only one request per day.`);
+  }
+
+  const balance = await balanceFor(person, year, db);
+  if (days > balance.available) {
+    throw badRequest(
+      "NO_BALANCE",
+      balance.available > 0
+        ? `This needs ${days} days, but you have ${balance.available} available.`
+        : "You have no leave balance available.",
+      { available: balance.available },
+    );
+  }
+  return {
+    days,
+    available: balance.available,
+    after: Math.round((balance.available - days) * 100) / 100,
+    documentRequired: type.documentAfterDays !== null && days > type.documentAfterDays,
+    leaveYear: year,
+  };
+}
+
+/**
+ * Who approves a request: the direct manager, or, if they are on leave today,
+ * the next manager up. `null` means the shared HR queue.
+ */
+export async function resolveApprover(userId: string, db: Db = pool): Promise<string | null> {
+  const today = todayIST();
+  let current = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [userId], db);
+  const seen = new Set<string>([userId]);
+  while (current?.managerId && !seen.has(current.managerId)) {
+    const managerId = current.managerId;
+    seen.add(managerId);
+    const m = await one<{ active: boolean; onLeave: boolean; managerId: string | null }>(
+      `SELECT u.status = 'active' AS active, u.manager_id AS "managerId",
+              EXISTS (SELECT 1 FROM leave_requests l WHERE l.user_id = u.id AND l.status = 'approved'
+                      AND l.half = 'none' AND $2 BETWEEN l.start_date AND l.end_date) AS "onLeave"
+       FROM users u WHERE u.id = $1`,
+      [managerId, today],
+      db,
+    );
+    if (m && m.active && !m.onLeave) return managerId;
+    current = m ? { managerId: m.managerId } : undefined;
+  }
+  return null;
+}

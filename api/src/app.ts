@@ -1,0 +1,68 @@
+// The Express app: security headers, CORS, body limits, then the routes.
+// Every protected route passes authenticate → role check → input validation → service.
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import compression from "compression";
+import { config } from "./config";
+import { pool } from "./db/pool";
+import { authenticate, requireHR, requireSuperadmin } from "./middleware/auth";
+import { errorHandler, notFoundHandler } from "./middleware/errors";
+import { authRouter } from "./modules/auth";
+import { meRouter, peopleRouter } from "./modules/people";
+import { attendanceRouter } from "./modules/attendance";
+import { leaveRouter } from "./modules/leave";
+import { daysRouter } from "./modules/days";
+import { approvalsRouter } from "./modules/approvals";
+import { teamRouter } from "./modules/team";
+import { policiesRouter, notificationsRouter } from "./modules/misc";
+import { hrRouter } from "./modules/hr";
+import { adminRouter } from "./modules/admin";
+import { filesRouter } from "./modules/files";
+
+export function createApp() {
+  const app = express();
+  app.set("trust proxy", 1); // Render sits behind a proxy; needed for correct client IPs in rate limits.
+  app.disable("x-powered-by");
+  app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        // No origin = same-origin, curl, or the Capacitor Android app (https://localhost).
+        if (!origin || config.allowedOrigins.includes(origin) || origin === "https://localhost" || origin === "capacitor://localhost") {
+          cb(null, true);
+        } else {
+          cb(null, false);
+        }
+      },
+      maxAge: 86_400,
+    }),
+  );
+  app.use(compression());
+  app.use(express.json({ limit: "200kb" }));
+
+  app.get("/health", async (_req, res) => {
+    await pool.query("SELECT 1");
+    res.json({ ok: true, time: new Date().toISOString() });
+  });
+
+  app.use("/auth", authRouter);
+  app.use("/files", filesRouter); // signed links, no login header (used in <img src>)
+
+  app.use(authenticate);
+  app.use("/me", meRouter);
+  app.use("/people", peopleRouter);
+  app.use("/attendance", attendanceRouter);
+  app.use("/leave", leaveRouter);
+  app.use("/days", daysRouter);
+  app.use("/approvals", approvalsRouter);
+  app.use("/team", teamRouter);
+  app.use("/policies", policiesRouter);
+  app.use("/notifications", notificationsRouter);
+  app.use("/hr", requireHR, hrRouter);
+  app.use("/admin", requireSuperadmin, adminRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

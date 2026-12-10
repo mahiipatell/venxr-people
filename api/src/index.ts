@@ -1,0 +1,62 @@
+// Start-up: crash reporting, database migrations, base data, then the HTTP server.
+import * as Sentry from "@sentry/node";
+import { config } from "./config";
+
+if (config.SENTRY_DSN) {
+  Sentry.init({
+    dsn: config.SENTRY_DSN,
+    environment: config.NODE_ENV,
+    // Privacy: personal data is off by default, and beforeSend strips anything
+    // that could identify a person (user, body, headers, cookies, query string).
+    tracesSampleRate: 0.1,
+    beforeSend(event) {
+      delete event.user;
+      if (event.request) {
+        delete event.request.data;
+        delete event.request.cookies;
+        delete event.request.headers;
+        delete event.request.query_string;
+      }
+      return event;
+    },
+  });
+}
+
+const { createApp } = await import("./app");
+const { migrate } = await import("./db/migrate");
+const { seedBase } = await import("./seed/base");
+const { closeStaleSessions } = await import("./modules/attendance");
+const { pool } = await import("./db/pool");
+
+const { initSecret } = await import("./lib/tokens");
+
+await migrate();
+await initSecret();
+await seedBase();
+
+const { mailerMode } = await import("./lib/mailer");
+console.log(`Login codes are sent by: ${mailerMode}`);
+
+const app = createApp();
+const server = app.listen(config.PORT, () => {
+  console.log(`Venxr People API listening on port ${config.PORT}`);
+});
+
+// Mark forgotten check-outs as Incomplete every 10 minutes.
+const timer = setInterval(() => {
+  closeStaleSessions().catch((err) => console.error("closeStaleSessions failed:", err.message));
+}, 10 * 60 * 1000);
+
+// Shut down cleanly when Render restarts the service.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.on(signal, () => {
+    clearInterval(timer);
+    server.close(() => pool.end().then(() => process.exit(0)));
+    setTimeout(() => process.exit(0), 10_000).unref();
+  });
+}
+
+process.on("unhandledRejection", (err) => {
+  Sentry.captureException(err);
+  console.error("Unhandled rejection:", err);
+});

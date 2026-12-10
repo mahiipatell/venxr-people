@@ -1,0 +1,20 @@
+{
+  "name": "venxr-people",
+  "private": true,
+  "description": "Venxr People: HR app for attendance, leave and WFH",
+  "workspaces": [
+    "shared",
+    "api",
+    "app"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w api",
+    "dev:app": "npm run dev -w app",
+    "build": "npm run build -w api && npm run build -w app",
+    "test": "npm test -w shared && npm test -w api",
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w api && npm run typecheck -w app"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
