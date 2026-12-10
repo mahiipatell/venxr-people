@@ -85,10 +85,24 @@ export const employeeCreateSchema = z.object({
   probationEndDate: isoDate.optional().or(z.literal("")),
   gender: z.enum(GENDERS).optional().or(z.literal("")),
   isFinance: z.boolean().default(false),
+  /** Marks them as a manager now, so they get Approvals and Team before anyone reports to them. */
+  isManager: z.boolean().default(false),
+  /** Optional: HR's own employee ID. Left empty, the app gives the next VNX-0000 number. */
+  employeeCode: z
+    .string()
+    .trim()
+    .max(20, "Use 20 characters or fewer")
+    .regex(/^[A-Za-z0-9][A-Za-z0-9\-_/]*$/, "Use letters, numbers and - _ / only")
+    .optional()
+    .or(z.literal("")),
   /** Optional opening balance from HR's sheet ("leave balance today"). */
   leaveBalanceToday: z.number().min(0).max(100).refine((n) => Number.isInteger(n * 2), "Use whole or half days").optional(),
 });
 export const employeeUpdateSchema = employeeCreateSchema.partial().extend({
+  isFinance: z.boolean().optional(),
+  isManager: z.boolean().optional(),
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
+  role: z.enum(ROLES).optional(),
   status: z.enum(["active", "offboarded"]).optional(),
 });
 

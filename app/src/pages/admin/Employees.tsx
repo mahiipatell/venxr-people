@@ -160,7 +160,60 @@ interface Form {
   probationEndDate: string;
   gender: Gender | "";
   isFinance: boolean;
+  isManager: boolean;
+  employeeCode: string;
   leaveBalanceToday: string;
+}
+
+const NEW_DEPT = "__new__";
+
+/** Department dropdown with "+ Add a new department" that turns into a text box. */
+function DepartmentPicker({ id, value, onChange, departments, invalid }: { id: string; value: string; onChange: (v: string) => void; departments: string[]; invalid?: boolean }) {
+  const known = departments.includes(value);
+  const [adding, setAdding] = useState(Boolean(value) && !known);
+  if (adding) {
+    return (
+      <div className="row" style={{ gap: 8 }}>
+        <input id={id} className={cx("in", invalid && "err")} value={value} autoFocus onChange={(e) => onChange(e.target.value)} placeholder="New department name, e.g. Finance" style={{ flex: 1 }} />
+        {departments.length > 0 && (
+          <button type="button" className="btn sec sm" onClick={() => { setAdding(false); onChange(""); }}>Pick from list</button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <select
+      id={id}
+      className={cx("in", invalid && "err")}
+      value={known ? value : ""}
+      onChange={(e) => {
+        if (e.target.value === NEW_DEPT) { setAdding(true); onChange(""); }
+        else onChange(e.target.value);
+      }}
+    >
+      <option value="" disabled>Choose a department</option>
+      {departments.map((d) => <option key={d} value={d}>{d}</option>)}
+      <option value={NEW_DEPT}>+ Add a new department</option>
+    </select>
+  );
+}
+
+function ManagerCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="r8" style={{ cursor: "pointer", alignItems: "flex-start" }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2, flex: "none" }} />
+      <span className="p"><span className="b">Add as a manager.</span> They get Approvals and Team in the app straight away, even before anyone reports to them.</span>
+    </label>
+  );
+}
+
+function FinanceCheckbox({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="r8" style={{ cursor: "pointer", alignItems: "flex-start" }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2, flex: "none" }} />
+      <span className="p"><span className="b">Works in Finance.</span> When someone leaves the company, this person confirms that all money is settled (salary, advances, expense claims).</span>
+    </label>
+  );
 }
 
 export function AddEmployee() {
@@ -171,7 +224,7 @@ export function AddEmployee() {
   const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers") });
   const depts = useQuery({ queryKey: ["hr-employees", "depts"], queryFn: () => api<{ departments: string[] }>("/hr/employees?status=active") });
   const today = todayIST();
-  const [f, setF] = useState<Form>({ name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: today, employmentType: "full_time", role: "employee", probationEndDate: addDays(today, 90), gender: "", isFinance: false, leaveBalanceToday: "" });
+  const [f, setF] = useState<Form>({ name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: today, employmentType: "full_time", role: "employee", probationEndDate: addDays(today, 90), gender: "", isFinance: false, isManager: false, employeeCode: "", leaveBalanceToday: "" });
   const up = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const save = useMutation({
@@ -192,7 +245,7 @@ export function AddEmployee() {
     },
   });
   const err = save.error instanceof ApiError ? save.error : null;
-  const fieldErr = (k: string) => (err?.details?.fields?.[k] as string | undefined) ?? (err?.code === "EMAIL_DOMAIN" || err?.code === "EMAIL_TAKEN" ? (k === "email" ? err.message : undefined) : err?.code === "NO_MANAGER" && k === "managerEmail" ? err.message : undefined);
+  const fieldErr = (k: string) => (err?.details?.fields?.[k] as string | undefined) ?? (err?.code === "EMAIL_DOMAIN" || err?.code === "EMAIL_TAKEN" ? (k === "email" ? err.message : undefined) : err?.code === "NO_MANAGER" && k === "managerEmail" ? err.message : err?.code === "EMPLOYEE_CODE_TAKEN" && k === "employeeCode" ? err.message : undefined);
   const required: (keyof Form)[] = ["name", "email", "designation", "department", "joiningDate"];
   const missing = required.filter((k) => !String(f[k]).trim()).length + (f.role === "employee" && !f.managerEmail ? 0 : 0);
 
@@ -203,11 +256,10 @@ export function AddEmployee() {
         <div className="grid2">
           <Field label="Full name" required htmlFor="n" error={fieldErr("name")}><input id="n" className="in" value={f.name} onChange={(e) => up("name", e.target.value)} placeholder="Riya Sharma" /></Field>
           <Field label="Work email" required htmlFor="e" error={fieldErr("email")} hint="Must be @venanalytics.io or @venxr.tech"><input id="e" className={cx("in", fieldErr("email") && "err")} type="email" value={f.email} onChange={(e) => up("email", e.target.value)} placeholder="riya.sharma@venxr.tech" /></Field>
-          <Field label="Employee ID" htmlFor="id" hint="Created automatically"><input id="id" className="in lock" value="VNX-…" readOnly /></Field>
+          <Field label="Employee ID" htmlFor="id" hint="Leave empty and the app gives the next VNX number." error={fieldErr("employeeCode")}><input id="id" className={cx("in", fieldErr("employeeCode") && "err")} value={f.employeeCode} onChange={(e) => up("employeeCode", e.target.value.toUpperCase().replace(/\s/g, ""))} placeholder="e.g. VNX-0042" maxLength={20} autoComplete="off" /></Field>
           <Field label="Designation" required htmlFor="d" error={fieldErr("designation")}><input id="d" className="in" value={f.designation} onChange={(e) => up("designation", e.target.value)} placeholder="Product Designer" /></Field>
           <Field label="Department" required htmlFor="dep" error={fieldErr("department")}>
-            <input id="dep" className="in" list="deps" value={f.department} onChange={(e) => up("department", e.target.value)} placeholder="Design" />
-            <datalist id="deps">{(depts.data?.departments ?? []).map((d) => <option key={d} value={d} />)}</datalist>
+            <DepartmentPicker id="dep" value={f.department} onChange={(v) => up("department", v)} departments={depts.data?.departments ?? []} invalid={Boolean(fieldErr("department"))} />
           </Field>
           <Field label="Reporting manager" htmlFor="m" error={fieldErr("managerEmail")} hint="Without one, their requests go to HR.">
             <select id="m" className="in" value={f.managerEmail} onChange={(e) => up("managerEmail", e.target.value)}>
@@ -229,7 +281,7 @@ export function AddEmployee() {
             </select>
           </Field>
           <Field label="Leave balance today" htmlFor="lb" hint="Optional. From your current sheet; whole or half days." error={fieldErr("leaveBalanceToday")}><input id="lb" className="in" inputMode="decimal" value={f.leaveBalanceToday} onChange={(e) => up("leaveBalanceToday", e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Leave empty to start from joining" /></Field>
-          <Field label="Role" required htmlFor="r" hint="Manager access turns on by itself once someone reports to them.">
+          <Field label="Admin access" required htmlFor="r" hint="Most people are Employees. Managers: tick “Add as a manager” below.">
             <select id="r" className="in" value={f.role} onChange={(e) => up("role", e.target.value as Form["role"])} disabled={!me.isSuperadmin}>
               <option value="employee">Employee</option>
               {me.isSuperadmin && <option value="hr">HR admin</option>}
@@ -237,12 +289,10 @@ export function AddEmployee() {
             </select>
           </Field>
         </div>
-        <label className="r8" style={{ cursor: "pointer" }}>
-          <input type="checkbox" checked={f.isFinance} onChange={(e) => up("isFinance", e.target.checked)} style={{ width: 20, height: 20 }} />
-          <span className="p"><span className="b">Finance user.</span> Signs off finance clearance when people leave.</span>
-        </label>
+        <ManagerCheckbox checked={f.isManager} onChange={(v) => up("isManager", v)} />
+        <FinanceCheckbox checked={f.isFinance} onChange={(v) => up("isFinance", v)} />
         <Banner tone="info" icon="mail"><p className="p">We'll email an invite to {f.email || "their work email"}. They sign in with a code and finish their profile in 3 steps.</p></Banner>
-        {err && !fieldErr("email") && !fieldErr("managerEmail") && <ErrorText error={err} />}
+        {err && !fieldErr("email") && !fieldErr("managerEmail") && !fieldErr("employeeCode") && <ErrorText error={err} />}
         <div className="r8" style={{ justifyContent: "flex-end" }}>
           {missing > 0 && <p className="errt" style={{ marginRight: "auto" }}><Icon name="warn" size="s" />Fill {missing} required {missing === 1 ? "field" : "fields"} to continue</p>}
           <Link to="/admin/employees" className="btn sec" style={{ width: "auto" }}>Cancel</Link>
@@ -309,7 +359,7 @@ export function ImportCsv() {
       <Head
         crumb={<><Link to="/admin/employees">Employees</Link> › Upload CSV</>}
         title="Upload CSV"
-        sub="Columns: full_name, work_email, designation, department, manager_email, date_of_joining, employment_type, gender, probation_end_date, leave_balance_today, is_finance. Existing emails are updated."
+        sub="Columns: full_name, work_email, designation, department, date_of_joining. Optional: employee_id (blank gives the next VNX number), manager_email, is_manager (yes/no), employment_type, gender, probation_end_date, leave_balance_today, is_finance (yes/no). Existing emails are updated."
         actions={<button className="btn sec" style={{ width: "auto" }} onClick={() => downloadCsv("/hr/employees/template.csv", "venxr-employees-template.csv")}><Icon name="download" />Download template</button>}
       />
       <section className="panel">
@@ -374,6 +424,7 @@ export function EmployeeDetail() {
   const navigate = useNavigate();
   const q = useQuery({ queryKey: ["hr-employee", id], queryFn: () => api<any>(`/hr/employees/${id}`) });
   const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers") });
+  const depts = useQuery({ queryKey: ["hr-employees", "depts"], queryFn: () => api<{ departments: string[] }>("/hr/employees?status=active") });
   const [edit, setEdit] = useState<any | null>(null);
   const [delta, setDelta] = useState("");
   const [why, setWhy] = useState("");
@@ -428,7 +479,7 @@ export function EmployeeDetail() {
         {canEdit && e.status === "active" && !edit && (
           <div className="r8">
             {e.onboardingStatus !== "complete" && <button className="btn sec" style={{ width: "auto" }} disabled={invite.isPending} onClick={() => invite.mutate()}><Icon name="mail" />{e.onboardingStatus === "invited" ? "Resend invite" : "Send reminder"}</button>}
-            <button className="btn" style={{ width: "auto" }} onClick={() => setEdit({ name: e.name, email: e.email, designation: e.designation, department: e.department, managerEmail: managers.data?.people.find((p) => p.id === e.managerId)?.email ?? "", joiningDate: e.joiningDate, employmentType: e.employmentType, probationEndDate: e.probationEndDate ?? "", gender: e.gender ?? "", isFinance: e.isFinance })}><Icon name="edit" />Edit</button>
+            <button className="btn" style={{ width: "auto" }} onClick={() => setEdit({ name: e.name, email: e.email, designation: e.designation, department: e.department, managerEmail: managers.data?.people.find((p) => p.id === e.managerId)?.email ?? "", joiningDate: e.joiningDate, employmentType: e.employmentType, probationEndDate: e.probationEndDate ?? "", gender: e.gender ?? "", isFinance: e.isFinance, isManager: Boolean(e.isManagerFlag), employeeCode: e.employeeCode })}><Icon name="edit" />Edit</button>
           </div>
         )}
       </div>
@@ -440,7 +491,8 @@ export function EmployeeDetail() {
             <Field label="Full name" htmlFor="en"><input id="en" className="in" value={edit.name} onChange={(ev) => setEdit({ ...edit, name: ev.target.value })} /></Field>
             <Field label="Work email" htmlFor="ee"><input id="ee" className="in" value={edit.email} onChange={(ev) => setEdit({ ...edit, email: ev.target.value })} /></Field>
             <Field label="Designation" htmlFor="ed"><input id="ed" className="in" value={edit.designation} onChange={(ev) => setEdit({ ...edit, designation: ev.target.value })} /></Field>
-            <Field label="Department" htmlFor="ep"><input id="ep" className="in" value={edit.department} onChange={(ev) => setEdit({ ...edit, department: ev.target.value })} /></Field>
+            <Field label="Employee ID" htmlFor="eid"><input id="eid" className="in" value={edit.employeeCode} maxLength={20} onChange={(ev) => setEdit({ ...edit, employeeCode: ev.target.value.toUpperCase().replace(/\s/g, "") })} /></Field>
+            <Field label="Department" htmlFor="ep"><DepartmentPicker id="ep" value={edit.department} onChange={(v) => setEdit({ ...edit, department: v })} departments={depts.data?.departments ?? []} /></Field>
             <Field label="Reporting manager" htmlFor="em">
               <select id="em" className="in" value={edit.managerEmail} onChange={(ev) => setEdit({ ...edit, managerEmail: ev.target.value })}>
                 <option value="">No manager</option>
@@ -461,7 +513,8 @@ export function EmployeeDetail() {
               </select>
             </Field>
           </div>
-          <label className="r8"><input type="checkbox" checked={edit.isFinance} onChange={(ev) => setEdit({ ...edit, isFinance: ev.target.checked })} style={{ width: 20, height: 20 }} /><span className="p">Finance user (signs off finance clearance)</span></label>
+          <ManagerCheckbox checked={edit.isManager} onChange={(v) => setEdit({ ...edit, isManager: v })} />
+          <FinanceCheckbox checked={edit.isFinance} onChange={(v) => setEdit({ ...edit, isFinance: v })} />
           <ErrorText error={save.error} />
           <div className="r8" style={{ justifyContent: "flex-end" }}>
             <button type="button" className="btn sec" style={{ width: "auto" }} onClick={() => setEdit(null)}>Cancel</button>
@@ -479,7 +532,8 @@ export function EmployeeDetail() {
               ["Joined", longYearDate(e.joiningDate)],
               ["Probation ends", e.probationEndDate ? longYearDate(e.probationEndDate) : "–"],
               ["Role", e.role === "superadmin" ? "Super-admin" : e.role === "hr" ? "HR admin" : "Employee"],
-              ["Finance user", e.isFinance ? "Yes" : "No"],
+              ["Manager", e.isManagerFlag ? "Yes" : "Only if someone reports to them"],
+              ["Works in Finance", e.isFinance ? "Yes" : "No"],
             ].map(([k, v]) => (
               <div key={k} className="r8 sp" style={{ borderBottom: "1px solid var(--lavender)", paddingBottom: 8 }}><span className="s">{k}</span><span className="p">{v}</span></div>
             ))}

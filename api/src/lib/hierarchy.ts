@@ -7,7 +7,12 @@ import { isHR } from "../middleware/auth";
 import { forbidden } from "./errors";
 
 export async function hasDirectReports(userId: string, db: Db = pool): Promise<boolean> {
-  const row = await one("SELECT 1 FROM users WHERE manager_id = $1 AND status = 'active' LIMIT 1", [userId], db);
+  const row = await one(
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM users WHERE id = $1 AND is_manager)
+        OR EXISTS (SELECT 1 FROM users WHERE manager_id = $1 AND status = 'active')`,
+    [userId],
+    db,
+  );
   return Boolean(row);
 }
 

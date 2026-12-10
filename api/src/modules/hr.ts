@@ -51,7 +51,7 @@ hrRouter.get("/employees", async (req, res) => {
     `SELECT u.id, u.name, u.email, u.employee_code AS "employeeCode", u.designation, u.department, u.role,
             u.joining_date AS "joiningDate", u.onboarding_status AS "onboardingStatus", u.photo_file_id AS "photoId",
             m.name AS "managerName", u.manager_id IS NULL AS "noManager", u.last_working_day AS "lastWorkingDay",
-            EXISTS (SELECT 1 FROM users r WHERE r.manager_id = u.id AND r.status = 'active') AS "isManager",
+            (u.is_manager OR EXISTS (SELECT 1 FROM users r WHERE r.manager_id = u.id AND r.status = 'active')) AS "isManager",
             o.last_working_day AS "offboardingOn"
      FROM users u LEFT JOIN users m ON m.id = u.manager_id
      LEFT JOIN offboardings o ON o.user_id = u.id AND o.status = 'in_progress'
@@ -62,7 +62,7 @@ hrRouter.get("/employees", async (req, res) => {
             OR u.department ILIKE '%' || $2 || '%' OR u.employee_code ILIKE '%' || $2 || '%')
        AND ($3 = '' OR (lower(u.name), u.id::text) > (lower($3), $4))
        AND ($5 = '' OR u.department = $5)
-       AND ($6 = '' OR ($6 = 'manager' AND EXISTS (SELECT 1 FROM users r WHERE r.manager_id = u.id AND r.status = 'active'))
+       AND ($6 = '' OR ($6 = 'manager' AND (u.is_manager OR EXISTS (SELECT 1 FROM users r WHERE r.manager_id = u.id AND r.status = 'active')))
             OR u.role = $6)
        AND ($7 = '' OR u.onboarding_status = $7)
        AND (NOT $8 OR (u.manager_id IS NULL AND u.role = 'employee'))
@@ -125,6 +125,10 @@ hrRouter.post("/employees", async (req, res) => {
   const created = await tx(async (client) => {
     const exists = await one("SELECT 1 FROM users WHERE email = $1", [input.email], client);
     if (exists) throw conflict("EMAIL_TAKEN", "Someone with this email already exists.");
+    if (input.employeeCode) {
+      const codeTaken = await one("SELECT 1 FROM users WHERE lower(employee_code) = lower($1)", [input.employeeCode], client);
+      if (codeTaken) throw conflict("EMPLOYEE_CODE_TAKEN", `Employee ID ${input.employeeCode} is already used.`, { fields: { employeeCode: `${input.employeeCode} is already used by someone else.` } });
+    }
     let managerId: string | null = null;
     if (input.managerEmail) {
       const m = await one<{ id: string }>("SELECT id FROM users WHERE email = $1 AND status = 'active'", [input.managerEmail], client);
@@ -133,10 +137,11 @@ hrRouter.post("/employees", async (req, res) => {
     }
     const row = await one<{ id: string }>(
       `INSERT INTO users (name, email, designation, department, manager_id, joining_date, employment_type, role,
-                          probation_end_date, gender, is_finance)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+                          probation_end_date, gender, is_finance, is_manager, employee_code)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+               coalesce(nullif($13, ''), 'VNX-' || lpad(nextval('employee_code_seq')::text, 4, '0'))) RETURNING id`,
       [input.name, input.email, input.designation, input.department, managerId, input.joiningDate, input.employmentType,
-        input.role, input.probationEndDate || null, input.gender || null, input.isFinance],
+        input.role, input.probationEndDate || null, input.gender || null, input.isFinance, input.isManager, input.employeeCode ?? ""],
       client,
     );
     await audit(actor.id, "create", "user", row!.id, null, input, client);
@@ -184,6 +189,10 @@ hrRouter.patch("/employees/:id", async (req, res) => {
       const taken = await one("SELECT 1 FROM users WHERE email = $1", [input.email], client);
       if (taken) throw conflict("EMAIL_TAKEN", "Someone with this email already exists.");
     }
+    if (input.employeeCode && input.employeeCode.toLowerCase() !== String(before.employeeCode).toLowerCase()) {
+      const codeTaken = await one("SELECT 1 FROM users WHERE lower(employee_code) = lower($1) AND id <> $2", [input.employeeCode, before.id], client);
+      if (codeTaken) throw conflict("EMPLOYEE_CODE_TAKEN", `Employee ID ${input.employeeCode} is already used.`, { fields: { employeeCode: `${input.employeeCode} is already used by someone else.` } });
+    }
     await client.query(
       `UPDATE users SET
          name = coalesce($2, name), email = coalesce($3, email), designation = coalesce($4, designation),
@@ -194,12 +203,13 @@ hrRouter.patch("/employees/:id", async (req, res) => {
          gender = CASE WHEN $12::text IS NULL THEN gender ELSE nullif($12, '') END,
          is_finance = coalesce($13, is_finance), status = coalesce($14, status),
          last_working_day = CASE WHEN $14 = 'offboarded' THEN coalesce(last_working_day, $15::date) WHEN $14 = 'active' THEN NULL ELSE last_working_day END,
+         is_manager = coalesce($16, is_manager), employee_code = coalesce(nullif($17, ''), employee_code),
          updated_at = now()
        WHERE id = $1`,
       [before.id, input.name ?? null, input.email ?? null, input.designation ?? null, input.department ?? null,
         managerId !== undefined, managerId ?? null, input.joiningDate ?? null, input.employmentType ?? null,
         input.role ?? null, input.probationEndDate ?? null, input.gender ?? null, input.isFinance ?? null,
-        input.status ?? null, todayIST()],
+        input.status ?? null, todayIST(), input.isManager ?? null, input.employeeCode ?? null],
     );
     if (input.status === "offboarded") {
       // Sign them out everywhere and cancel what's still pending.

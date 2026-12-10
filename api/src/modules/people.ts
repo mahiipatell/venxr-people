@@ -17,7 +17,7 @@ export const peopleRouter = Router();
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
-const PROFILE_COLUMNS = `u.id, u.email, u.employee_code AS "employeeCode", u.name, u.designation, u.department, u.role, u.is_finance AS "isFinance",
+const PROFILE_COLUMNS = `u.id, u.email, u.employee_code AS "employeeCode", u.name, u.designation, u.department, u.role, u.is_finance AS "isFinance", u.is_manager AS "isManagerFlag",
   u.employment_type AS "employmentType", u.joining_date AS "joiningDate", u.probation_end_date AS "probationEndDate",
   u.gender, u.phone, u.personal_email AS "personalEmail", u.emergency_name AS "emergencyName",
   u.emergency_relation AS "emergencyRelation", u.emergency_phone AS "emergencyPhone",

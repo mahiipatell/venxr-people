@@ -31,15 +31,24 @@ export default function Approvals() {
     qc.invalidateQueries({ queryKey: ["team-calendar"] });
   };
 
-  // Leaving the screen sends anything still waiting out its undo window.
+  // Leaving the screen, switching apps, locking the phone or closing the tab sends anything
+  // still waiting out its undo window, so an approval is never lost.
   useEffect(() => {
     const pending = timers.current;
-    return () => {
-      for (const { timer, send } of pending.values()) {
+    const flush = () => {
+      for (const { timer, send } of [...pending.values()]) {
         window.clearTimeout(timer);
         send();
       }
       pending.clear();
+    };
+    const onHide = () => document.visibilityState === "hidden" && flush();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
   }, []);
 
@@ -191,7 +200,7 @@ function ClearanceCard({ task }: { task: any }) {
   const clear = useMutation({
     mutationFn: () => api(`/offboarding/${task.userId}/clear`, { body: { kind: task.kind } }),
     onSuccess: () => {
-      toast({ text: `${task.kind === "manager" ? "Manager" : "Finance"} clearance done for ${firstName(task.name)}` });
+      toast({ text: `${task.kind === "manager" ? "Handover" : "Money"} check done for ${firstName(task.name)}` });
       qc.invalidateQueries({ queryKey: ["offboarding-tasks"] });
     },
   });
@@ -200,13 +209,13 @@ function ClearanceCard({ task }: { task: any }) {
       <div className="row">
         <span className="ico m wait"><Icon name="flag" /></span>
         <div className="col" style={{ gap: 0, flex: 1 }}>
-          <p className="p b">{task.kind === "manager" ? "Manager" : "Finance"} clearance · {task.name}</p>
+          <p className="p b">{task.kind === "manager" ? "Handover check" : "Money check"} · {task.name} is leaving</p>
           <p className="s">{task.designation} · last day {longYearDate(task.lastWorkingDay)}</p>
         </div>
       </div>
-      <p className="s">{task.kind === "manager" ? "Confirm handover is done and nothing is pending with you." : "Confirm dues, advances and reimbursements are settled."}</p>
+      <p className="s">{task.kind === "manager" ? "Tick this when they've handed over their work and nothing is pending with you." : "Tick this when no money is pending either way: final salary, any advance they took, and expense claims are all settled."}</p>
       {clear.error && <p className="errt"><Icon name="warn" size="s" />{clear.error.message}</p>}
-      <button className="btn sm ok" disabled={clear.isPending} onClick={() => clear.mutate()}>{clear.isPending ? <Spinner /> : <Icon name="check" size="s" />}Mark cleared</button>
+      <button className="btn sm ok" disabled={clear.isPending} onClick={() => clear.mutate()}>{clear.isPending ? <Spinner /> : <Icon name="check" size="s" />}{task.kind === "manager" ? "Handover is done" : "All money is settled"}</button>
     </article>
   );
 }

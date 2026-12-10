@@ -1,3 +1,39 @@
+# Fixes from the full feature test (10 Dec 2026, late night)
+
+**Add employee (HR):**
+- Employee ID can now be typed. If it's left empty, the app gives the next VNX number. A clash shows "VX-901 is already used by someone else" on the field.
+- Department is a dropdown of existing departments, with "+ Add a new department" that turns into a text box ("Pick from list" goes back). The same picker is on the Edit form.
+- New "Add as a manager" tick: the person gets Approvals and Team straight away, even before anyone reports to them. It also works on Edit, in the "Role: Manager" filter, and in CSV (`is_manager`). Backed by migration 004 (`users.is_manager`).
+- CSV import accepts optional `employee_id` and `is_manager` columns. Duplicate or taken IDs are reported per row, and re-importing without an ID keeps the existing one.
+
+**Plain wording for clearances:**
+- Finance tick: "Works in Finance. When someone leaves the company, this person confirms that all money is settled (salary, advances, expense claims)."
+- Approvals cards read "Money check · Name is leaving" / "Handover check" with buttons "All money is settled" / "Handover is done".
+- HR's offboarding page says what each clearance means.
+
+**Bugs found while testing:**
+- An unknown HR admin address (an old link like /admin/missed) froze the browser tab: the "go to Employees" redirect was relative, so it looped forever. It now goes to /admin/employees.
+- An approval could be lost if the manager closed or switched away from the app during the 5-second Undo window. Pending approvals are now sent the moment the app is hidden or closed, and small writes use keepalive so they finish even as the page closes.
+
+**Tests:** 13 new API tests (tests/features.test.ts) covering:
+- login codes for both work domains;
+- typed and duplicate employee IDs, new departments, "Add as a manager";
+- onboarding with a photo; check-in and check-out; leave apply and cancel;
+- WFH approve and notifications; leave policy and location edits;
+- CSV IDs.
+
+There are now 72 API tests and 13 shared tests, all passing. A browser walk-through of HR and employee flows also passed with no console errors.
+
+**Login emails to @venxr.tech / @venanalytics.io (needs a settings change, not code):** the server sends these codes and Brevo accepts them, but Microsoft 365 drops them, because the sender address isn't on a domain Brevo has verified for us. See "Fixing work-email delivery" below.
+
+## Fixing work-email delivery
+1. In Brevo, go to Senders, Domains & Dedicated IPs → Domains → Add domain `venxr.tech`, and add the DNS records Brevo shows (brevo-code TXT, DKIM, DMARC) where venxr.tech's DNS is managed.
+2. In Brevo → Senders, add `no-reply@venxr.tech` as the sender.
+3. In Render → venxr-people-api → Environment, set `MAIL_FROM_EMAIL=no-reply@venxr.tech` and save (it redeploys).
+4. Ask whoever runs Venxr's Microsoft 365 to release any quarantined "Venxr People login code" emails in Microsoft Defender, and to allow the sender.
+
+Until then, HR can show anyone a login code from their employee page ("Show a login code").
+
 # Soft style pass (10 Dec 2026, night)
 
 Applied Sahil's "Venxr People (soft)" canvas. The screens and flows are the same as before; the change is the style layer (soft.css):

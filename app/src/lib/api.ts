@@ -101,6 +101,8 @@ export async function api<T = any>(
       method: options.method ?? (options.body !== undefined || options.form ? "POST" : "GET"),
       headers,
       body: options.form ?? (options.body !== undefined ? JSON.stringify(options.body) : undefined),
+      // Small JSON writes (approve, check-out, …) still reach the server if the app is closed mid-request.
+      keepalive: options.body !== undefined && !options.form ? true : undefined,
     });
   };
 

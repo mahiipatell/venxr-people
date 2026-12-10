@@ -64,6 +64,12 @@ const HEADER_ALIASES: Record<string, string> = {
   balance: "leaveBalanceToday",
   is_finance: "isFinance",
   finance: "isFinance",
+  is_manager: "isManager",
+  "is manager": "isManager",
+  employee_id: "employeeCode",
+  "employee id": "employeeCode",
+  emp_id: "employeeCode",
+  employee_code: "employeeCode",
   designation: "designation",
   title: "designation",
   department: "department",
@@ -109,12 +115,14 @@ export async function importEmployees(
     name: "full_name", email: "work_email", designation: "designation", department: "department",
     managerEmail: "manager_email", joiningDate: "date_of_joining", employmentType: "employment_type", role: "role",
     probationEndDate: "probation_end_date", gender: "gender", leaveBalanceToday: "leave_balance_today", isFinance: "is_finance",
+    isManager: "is_manager", employeeCode: "employee_id",
   };
   const FIXES: Record<string, string> = {
     name: "Add the full name", email: "Use a valid work email", designation: "Add a designation", department: "Add a department",
     joiningDate: "Use YYYY-MM-DD or DD/MM/YYYY", probationEndDate: "Use YYYY-MM-DD or DD/MM/YYYY, or leave blank",
     employmentType: "Use full_time, part_time, intern or contract", role: "Use employee, hr or superadmin",
     gender: "Use female, male or non_binary", leaveBalanceToday: "Use a number of days, like 10 or 7.5", managerEmail: "Use a valid email",
+    employeeCode: "Use letters, numbers and - _ / only, or leave blank",
   };
   const good = new Map<string, ReturnType<typeof employeeCreateSchema.parse> & { row: number }>();
 
@@ -130,6 +138,8 @@ export async function importEmployees(
       probationEndDate: raw.probationEndDate ? normaliseDate(raw.probationEndDate) : "",
       leaveBalanceToday: raw.leaveBalanceToday === undefined || raw.leaveBalanceToday === "" ? undefined : Number(raw.leaveBalanceToday),
       isFinance: ["yes", "true", "1", "y"].includes((raw.isFinance ?? "").trim().toLowerCase()),
+      isManager: ["yes", "true", "1", "y"].includes((raw.isManager ?? "").trim().toLowerCase()),
+      employeeCode: (raw.employeeCode ?? "").trim().toUpperCase(),
     };
     const parsed = employeeCreateSchema.safeParse(normalised);
     if (!parsed.success) {
@@ -155,8 +165,33 @@ export async function importEmployees(
       fail(rowNumber, raw, "manager_email", "Someone can't be their own manager", "Use their manager's email");
       return;
     }
+    const code = parsed.data.employeeCode?.toUpperCase();
+    if (code) {
+      const twin = [...good.values()].find((g) => g.employeeCode?.toUpperCase() === code);
+      if (twin) {
+        fail(rowNumber, raw, "employee_id", `Employee ID ${code} is also on row ${twin.row}`, "Give each person their own ID, or leave it blank");
+        return;
+      }
+    }
     good.set(parsed.data.email, { ...parsed.data, row: rowNumber });
   });
+
+  // Employee IDs already used by someone else in the app.
+  const coded = [...good.values()].filter((r) => r.employeeCode);
+  if (coded.length) {
+    const taken = await query<{ email: string; code: string }>(
+      "SELECT email, upper(employee_code) AS code FROM users WHERE upper(employee_code) = ANY($1::text[])",
+      [coded.map((r) => r.employeeCode!.toUpperCase())],
+    );
+    const owner = new Map(taken.map((t) => [t.code, t.email]));
+    for (const r of coded) {
+      const who = owner.get(r.employeeCode!.toUpperCase());
+      if (who && who !== r.email) {
+        fail(r.row, r, "employee_id", `Employee ID ${r.employeeCode} already belongs to ${who}`, "Use a different ID, or leave it blank for the next VNX number");
+        good.delete(r.email);
+      }
+    }
+  }
 
   // Managers must exist in the file or already in the app, and must not create a loop.
   const existing = await query<{ email: string; managerEmail: string | null }>(
@@ -197,14 +232,23 @@ export async function importEmployees(
       for (let i = 0; i < list.length; i += BATCH) {
         const b = list.slice(i, i + BATCH);
         const res = await client.query(
-          `INSERT INTO users (name, email, designation, department, joining_date, employment_type, role, probation_end_date, gender, is_finance)
-           SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::date[], $6::text[], $7::text[], $8::date[], $9::text[], $11::boolean[])
+          `INSERT INTO users (name, email, designation, department, joining_date, employment_type, role, probation_end_date, gender,
+                              is_finance, is_manager, employee_code)
+           SELECT x.name, x.email, x.designation, x.department, x.joining_date, x.employment_type, x.role, x.probation_end_date, x.gender,
+                  x.is_finance, x.is_manager, coalesce(nullif(x.code, ''), 'VNX-' || lpad(nextval('employee_code_seq')::text, 4, '0'))
+           FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::date[], $6::text[], $7::text[], $8::date[], $9::text[],
+                       $11::boolean[], $12::boolean[], $13::text[])
+                AS x(name, email, designation, department, joining_date, employment_type, role, probation_end_date, gender, is_finance, is_manager, code)
            ON CONFLICT (email) DO UPDATE SET
              name = EXCLUDED.name, designation = EXCLUDED.designation, department = EXCLUDED.department,
              joining_date = EXCLUDED.joining_date, employment_type = EXCLUDED.employment_type,
              role = CASE WHEN $10 THEN EXCLUDED.role ELSE users.role END,
              probation_end_date = EXCLUDED.probation_end_date,
-             gender = coalesce(EXCLUDED.gender, users.gender), is_finance = EXCLUDED.is_finance OR users.is_finance, updated_at = now()
+             gender = coalesce(EXCLUDED.gender, users.gender), is_finance = EXCLUDED.is_finance OR users.is_finance,
+             is_manager = EXCLUDED.is_manager OR users.is_manager,
+             -- Keep an existing person's ID unless the file gives one.
+             employee_code = CASE WHEN EXCLUDED.employee_code = ANY($13::text[]) THEN EXCLUDED.employee_code ELSE users.employee_code END,
+             updated_at = now()
            RETURNING (xmax = 0) AS inserted`,
           [
             b.map((r) => r.name),
@@ -218,6 +262,8 @@ export async function importEmployees(
             b.map((r) => r.gender || null),
             actor.role === "superadmin",
             b.map((r) => r.isFinance),
+            b.map((r) => r.isManager),
+            b.map((r) => (r.employeeCode ?? "").toUpperCase()),
           ],
         );
         for (const r of res.rows) (r.inserted ? created++ : updated++);
@@ -260,6 +306,6 @@ function normaliseDate(v: string | undefined): string {
 }
 
 export const CSV_TEMPLATE =
-  "full_name,work_email,designation,department,manager_email,date_of_joining,employment_type,role,probation_end_date,gender,leave_balance_today\n" +
-  "Priya Sharma,priya@venxr.tech,Head of Product,Product,,2024-06-01,full_time,employee,,female,12\n" +
-  "Rohan Mehta,rohan@venanalytics.io,Product Designer,Product,priya@venxr.tech,2025-01-15,full_time,employee,2026-01-14,male,7.5\n";
+  "full_name,work_email,employee_id,designation,department,manager_email,is_manager,date_of_joining,employment_type,role,probation_end_date,gender,leave_balance_today\n" +
+  "Priya Sharma,priya@venxr.tech,VNX-0101,Head of Product,Product,,yes,2024-06-01,full_time,employee,,female,12\n" +
+  "Rohan Mehta,rohan@venanalytics.io,,Product Designer,Product,priya@venxr.tech,no,2025-01-15,full_time,employee,2026-01-14,male,7.5\n";

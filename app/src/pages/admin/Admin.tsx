@@ -68,7 +68,7 @@ export default function Admin() {
       </header>
       <main className="main">
         <Routes>
-          <Route index element={<Navigate to="employees" replace />} />
+          <Route index element={<Navigate to="/admin/employees" replace />} />
           <Route path="employees" element={<Employees />} />
           <Route path="employees/new" element={<AddEmployee />} />
           <Route path="employees/import" element={<ImportCsv />} />
@@ -79,7 +79,7 @@ export default function Admin() {
           <Route path="offboarding/:id" element={<OffboardingDetail />} />
           <Route path="leave" element={<LeavePolicy />} />
           {me.isSuperadmin && <Route path="locations" element={<Locations />} />}
-          <Route path="*" element={<Navigate to="employees" replace />} />
+          <Route path="*" element={<Navigate to="/admin/employees" replace />} />
         </Routes>
       </main>
     </div>

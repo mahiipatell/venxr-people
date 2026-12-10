@@ -237,9 +237,9 @@ export function OffboardingDetail() {
   const o = q.data;
   const today = todayIST();
   const rows = [
-    { kind: "hr", label: "HR clearance", at: o.hrClearedAt, by: o.hrClearedBy, who: "You or another HR admin" },
-    { kind: "manager", label: "Manager clearance", at: o.managerClearedAt, by: o.managerClearedBy, who: o.managerName ? `${o.managerName} ticks this in Approvals` : "No manager, so HR ticks this" },
-    { kind: "finance", label: "Finance clearance", at: o.financeClearedAt, by: o.financeClearedBy, who: o.financeUsers.length ? `${o.financeUsers.join(", ")} ${o.financeUsers.length === 1 ? "ticks" : "tick"} this in Approvals` : "No finance user yet. Mark someone as Finance on their page." },
+    { kind: "hr", label: "HR clearance", at: o.hrClearedAt, by: o.hrClearedBy, who: "HR ticks this when the laptop, ID card and documents are back" },
+    { kind: "manager", label: "Manager clearance", at: o.managerClearedAt, by: o.managerClearedBy, who: o.managerName ? `${o.managerName} confirms in Approvals that work is handed over` : "No manager, so HR ticks this" },
+    { kind: "finance", label: "Finance clearance", at: o.financeClearedAt, by: o.financeClearedBy, who: o.financeUsers.length ? `${o.financeUsers.join(", ")} ${o.financeUsers.length === 1 ? "confirms" : "confirm"} in Approvals that no money is pending (final salary, advances, expense claims)` : "No one is marked as working in Finance yet. Tick “Works in Finance” on someone's page." },
   ];
   const done = rows.filter((r) => r.at).length;
   const waiting = rows.filter((r) => !r.at).map((r) => r.label.replace(" clearance", ""));
@@ -292,7 +292,7 @@ export function OffboardingDetail() {
               <div className="r8">
                 <Status tone="wait">Waiting</Status>
                 {(r.kind === "hr" || (r.kind === "manager" && !o.managerName)) ? (
-                  <button className="btn sm ok" style={{ width: "auto" }} disabled={clear.isPending} onClick={() => clear.mutate(r.kind)}>Mark cleared</button>
+                  <button className="btn sm ok" style={{ width: "auto" }} disabled={clear.isPending} onClick={() => clear.mutate(r.kind)}>Mark done</button>
                 ) : (
                   <button className="btn sm sec" style={{ width: "auto" }} disabled={remind.isPending} onClick={() => remind.mutate()}>Send reminder</button>
                 )}

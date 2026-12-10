@@ -6,7 +6,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { addDays, eachDate, firstOfMonth, isWeekend, lastOfMonth, toISTTime } from "@venxr/shared";
 import { notify } from "../lib/notify";
-import { pool, query } from "../db/pool";
+import { one, pool, query } from "../db/pool";
 import { badRequest, forbidden } from "../lib/errors";
 import { todayIST } from "../lib/clock";
 import { visibleUserIds } from "../lib/hierarchy";
@@ -43,7 +43,11 @@ const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{
 /** Managers see their reporting line; HR sees everyone. Others get 403. */
 async function scope(user: AuthUser): Promise<string[] | null> {
   const ids = await visibleUserIds(user);
-  if (ids !== null && ids.length === 0) throw forbidden("Team views are for managers and HR.");
+  if (ids !== null && ids.length === 0) {
+    // A manager HR has just added has no one reporting yet: show an empty team, not an error.
+    const flagged = await one("SELECT 1 FROM users WHERE id = $1 AND is_manager", [user.id]);
+    if (!flagged) throw forbidden("Team views are for managers and HR.");
+  }
   return ids;
 }
 
