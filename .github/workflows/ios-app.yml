@@ -1,0 +1,84 @@
+# Builds the iPhone app (the hybrid iOS app) from the same code as the web app,
+# on every push to main. Apple only installs signed apps, so this produces:
+#  - venxr-people-unsigned.ipa: sign and install it with your Apple ID (Sideloadly, AltStore) or re-sign in Xcode
+#  - venxr-people-simulator.zip: runs in the iOS Simulator on a Mac
+#  - venxr-people-ios-project.zip: the Xcode project, to sign with a team and send to TestFlight
+# Download them from the run's artifacts or the "latest-ios" release.
+name: iOS app
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "shared/**", ".github/workflows/ios-app.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install
+        run: npm ci --workspace=app --workspace=shared
+      - name: Build the web app
+        run: npm run build --workspace=app
+        env:
+          # Public values (the API address and Sentry's client key are visible in any web app).
+          VITE_API_URL: ${{ vars.VITE_API_URL || 'https://venxr-people-api.onrender.com' }}
+          VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN || 'https://e48a23dedf886f03a027ef502478c001@o4512575998656512.ingest.us.sentry.io/4512576505315328' }}
+      - name: Copy it into the iOS project
+        working-directory: app
+        run: npx cap sync ios
+      - name: Zip the Xcode project
+        working-directory: app
+        run: zip -qry ../venxr-people-ios-project.zip ios -x "ios/App/build/*"
+      - name: Build for iPhone (unsigned)
+        working-directory: app/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload
+          cp -R build/device/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/venxr-people-unsigned.ipa" Payload
+      - name: Build for the Simulator
+        working-directory: app/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO build
+          cd build/sim/Build/Products/Debug-iphonesimulator
+          zip -qry "$GITHUB_WORKSPACE/venxr-people-simulator.zip" App.app
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: venxr-people-ios
+          path: |
+            venxr-people-unsigned.ipa
+            venxr-people-simulator.zip
+            venxr-people-ios-project.zip
+      - name: Publish as the latest-ios release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-ios
+          name: Venxr People (iOS)
+          body: |
+            iPhone app built from main.
+            - venxr-people-unsigned.ipa: Apple only installs signed apps. Install it with Sideloadly or AltStore using a free Apple ID (re-sign every 7 days), or sign it with a paid developer account.
+            - venxr-people-simulator.zip: unzip and drag App.app onto a running iOS Simulator.
+            - venxr-people-ios-project.zip: open ios/App/App.xcodeproj in Xcode, pick your team under Signing, and run or upload to TestFlight.
+            Without any of this, iPhone users can use the web app: open https://venxr-people.vercel.app in Safari, Share, Add to Home Screen.
+          prerelease: true
+          files: |
+            venxr-people-unsigned.ipa
+            venxr-people-simulator.zip
+            venxr-people-ios-project.zip
