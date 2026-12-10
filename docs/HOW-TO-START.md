@@ -32,6 +32,13 @@ Prefer a real Android app? Download `venxr-people.apk` from the team's release l
 
 You'll get a notification when your manager decides. Track everything under **Requests**.
 
+## 5. More in the app
+
+- **Expenses:** Home → **Expenses** → **New claim** → category, amount, date, what it was for, photo of the receipt. Your manager approves, Finance pays; you see each step.
+- **Badges:** Home → **Badges** to see who's been recognised. Managers **Give a badge**; everyone else can **Nominate someone**.
+- **Policies:** Profile → **HR policies**. Search, read, and tap **I have read this**.
+- **Org chart:** Profile → **Org chart** to see who reports to whom.
+
 ## If something goes wrong
 
 | Problem | Fix |

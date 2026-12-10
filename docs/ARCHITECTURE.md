@@ -20,13 +20,13 @@ Every request runs through the same chain: **authenticate** (15-minute access to
 
 ## Data model
 
-`users` (role, `manager_id`, gender, probation end, onboarding status) · `locations` (lat, lng, radius, active) · `attendance_sessions` (work date, mode, location, in/out time and coordinates, status, minutes) · `checkout_corrections` · `leave_settings` · `leave_types` · `leave_requests` · `leave_adjustments` · `day_requests` (WFH, women's health WFH, On duty; one row per date) · `holidays` · `notifications` · `policies` · `files` · `otp_codes` · `refresh_tokens` · `consents` · `audit_log`.
+`users` (role, `manager_id`, gender, probation end, onboarding status) · `locations` (lat, lng, radius, active) · `attendance_sessions` (work date, mode, location, in/out time and coordinates, status, minutes) · `checkout_corrections` · `leave_settings` · `leave_types` · `leave_requests` · `leave_adjustments` · `day_requests` (WFH, women's health WFH, On duty; one row per date) · `holidays` · `notifications` · `policies` + `policy_versions` + `policy_acks` (M6) · `badges` + `badge_awards` (M4) · `expense_claims` (M5, amounts in paise) · `files` (photos, certificates, policy PDFs, receipts; private, signed 10-minute links) · `otp_codes` · `refresh_tokens` · `consents` · `audit_log`.
 
 Balances are **calculated, not stored**: monthly credits from the joining date and probation end, plus carry-over (capped at 3), plus HR adjustments, minus approved leave. Every number can be explained, and changing a rule updates everyone at once.
 
 ## Roles
 
-Three stored roles (`superadmin`, `hr`, `employee`). **Manager is derived**: anyone with direct reports. Managers approve for direct reports and see their whole reporting line (a recursive query). Requests go to the direct manager, or up the chain if the manager is on leave today, or to a shared HR queue. A decision is a conditional update (`WHERE status = 'pending'`), so two approvers acting at once can't both win. Women's health WFH is approved automatically and is only ever sent to a manager as "WFH".
+Three stored roles (`superadmin`, `hr`, `employee`). **Manager is derived**: anyone with direct reports, or whom HR ticked "Add as a manager" (`is_manager`). `is_finance` marks Finance, who tick money checks and mark expenses paid. Managers approve for direct reports and see their whole reporting line (a recursive query). Requests go to the direct manager, or up the chain if the manager is on leave today, or to a shared HR queue. A decision is a conditional update (`WHERE status = 'pending'`), so two approvers acting at once can't both win. Women's health WFH is approved automatically and is only ever sent to a manager as "WFH".
 
 ## GPS and attendance
 
@@ -56,3 +56,12 @@ Three stored roles (`superadmin`, `hr`, `employee`). **Manager is derived**: any
 | Free tiers: Render sleeps without the ping; Supabase pauses after a week idle; Vercel Hobby is non-commercial | Paid plans if Venxr keeps the app |
 | Office pin set on site; festival holiday dates are estimates | HR confirms |
 | A manager may notice a WFH day they never approved (women's health) | Every WFH day sends the same neutral note to reduce this |
+
+## P1 modules (added 11 Dec)
+
+- **M7 Org chart:** `/people/org` returns everyone active with their manager; the phone draws the tree (open/close, counts, search, Departments view). Profiles show the full reporting line (recursive query).
+- **M6 Policy centre:** HR uploads PDFs (10 MB); text is extracted server-side with pdf.js so search finds words inside PDFs; phones draw pages with pdf.js (Android won't show PDFs inline). A new upload becomes the current version and the old one stays in `policy_versions`. "I have read this" is per version.
+- **M4 Badges:** HR defines badges; HR and managers (for their reporting line) award; others nominate, and the nominee's manager (or HR) decides. Feed + profile shelf.
+- **M5 Expenses:** Submitted → Approved (manager / HR queue) → Paid (Finance/HR, payment reference) or Rejected with a reason. Each step is a locked conditional update; repeated taps are harmless. Finance/HR list by month and status with CSV export.
+
+Not built (P2): M8 appraisals, M9 goals/KRAs.

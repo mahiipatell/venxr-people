@@ -1,3 +1,36 @@
+# P1 modules (11 Dec 2026, early morning)
+
+All four P1 modules from the brief are now built, tested and live:
+- **M7 Org chart:** a tree you can open and close, with direct and total report counts, "Find me", search ("Reports to A › B") and a Departments view. Profiles show the full reporting line.
+- **M6 Policy centre:** HR admin → Policies lets HR upload a PDF with a title, category and effective date.
+  - Each new version is kept in the history.
+  - HR can hide or show a policy, and see who has read it.
+  - Employees can search for words inside the PDFs, read the pages in the app, open older versions, and tap "I have read this".
+  - Everyone is notified when a policy is added or updated.
+- **M4 Badges:** HR defines badges with an outlined icon.
+  - HR and managers give badges to people in their team, with a citation.
+  - Anyone else nominates, and the nominee's manager approves or declines.
+  - Badges appear in a company feed and on profiles.
+- **M5 Expense claims:**
+  - Employees claim with a receipt photo or PDF.
+  - The claim goes Submitted → Approved (manager) → Paid (Finance, with a payment reference), or Rejected with a reason. A progress tracker shows each step.
+  - Finance and HR see every claim by month and status, with totals and a CSV export.
+
+**Fixes made along the way:**
+- Finance people who weren't managers couldn't open Approvals to tick money checks. They can now.
+- Search boxes stretched into tall circles on phone screens, and the search box was white in dark mode. Both fixed.
+- The Approvals title and the bottom-bar badge now count nominations and claims.
+- The sick-leave certificate deadline now uses the app's clock, which fixed a test that failed once the real date changed.
+
+**Tests:** 85 API tests and 13 shared tests pass. A browser walk-through passed with no console errors:
+- the claim → approve → pay flow;
+- nominate → approve → feed;
+- HR creating a badge;
+- uploading a PDF, searching inside it, reading it, and "I have read this";
+- the org chart and every HR admin page.
+
+A 15-phone simulation (541 requests in 1.6 s, 0 errors, p95 0.3 s) covered check-in, check-out, leave, WFH and the new screens.
+
 # Fixes from the full feature test (10 Dec 2026, late night)
 
 **Add employee (HR):**
