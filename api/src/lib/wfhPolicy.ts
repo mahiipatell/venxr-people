@@ -3,7 +3,7 @@
 // - Fixed Wednesday WFH: every Wednesday is WFH for everyone, no request. If a Wednesday is a
 //   holiday it isn't moved. A Wednesday can be swapped for another day in the same week, with the
 //   reporting manager's approval, when the person must be in office that Wednesday.
-// - Women Wellness WFH: 2 days a month for women, same day, no approval; HR is told. The manager
+// - Women's health WFH: 2 days a month for women, same day, no approval; HR is told. The manager
 //   is told only that she's working from home, never the reason. Unused days lapse at month end.
 // - Extended WFH (full-time): 20 working days a financial year in at most 2 stretches, 1 week's
 //   notice, reporting manager approves stretches up to 2 weeks (14 calendar days). For the first
@@ -51,7 +51,7 @@ export function extendedAllowance(person: { employmentType?: string | null; join
 
 /**
  * Why this person may check in from anywhere on `date`, or null if they may not:
- * an approved WFH / Women Wellness / swapped day, or a Wednesday that isn't a holiday and
+ * an approved WFH / Women's health / swapped day, or a Wednesday that isn't a holiday and
  * hasn't been swapped away.
  */
 export async function remoteReason(userId: string, date: string, db: Db = pool): Promise<"request" | "wednesday" | null> {

@@ -1,6 +1,6 @@
 // WFH and On duty requests, following the Venxr WFH Policy (see lib/wfhPolicy.ts):
 // Extended WFH ('wfh': one stretch of working days, 1 week's notice, manager approves),
-// Wednesday swaps ('wed_swap': manager approves), Women Wellness WFH ('wh_wfh': same day,
+// Wednesday swaps ('wed_swap': manager approves), Women's health WFH ('wh_wfh': same day,
 // no approval, HR is told; the manager hears only "working from home") and On duty.
 import crypto from "node:crypto";
 import { Router } from "express";
@@ -26,12 +26,12 @@ export const daysRouter = Router();
 
 export const DAY_LABEL: Record<DayKind, string> = {
   wfh: "Extended WFH",
-  wh_wfh: "Women Wellness WFH",
+  wh_wfh: "Women's health WFH",
   on_duty: "On duty",
   wed_swap: "Wednesday WFH swap",
 };
 
-/** Women Wellness days never show their kind or reason to anyone but the employee and HR. */
+/** Women's health days never show their kind or reason to anyone but the employee and HR. */
 export function whView(_viewerGender: string | null | undefined, _reason: string) {
   return { label: "WFH", reason: "", reasonHidden: true };
 }
@@ -48,7 +48,7 @@ daysRouter.post("/", async (req, res) => {
   const today = todayIST();
 
   if (input.kind === "wh_wfh" && user.gender !== "female") {
-    throw forbidden("Women Wellness WFH is for women employees (gender set to Female).");
+    throw forbidden("Women's health WFH is for women employees (gender set to Female).");
   }
   if (input.kind !== "wh_wfh" && input.reason.length < 3) throw badRequest("REASON", "Add a short reason.");
 
@@ -83,7 +83,7 @@ daysRouter.post("/", async (req, res) => {
     if (input.kind === "wh_wfh") {
       // Same day only, up to 2 a month, no approval.
       if (dates.length !== 1 || dates[0] !== today) {
-        throw badRequest("SAME_DAY", "Women Wellness WFH is taken on the day itself: pick today.");
+        throw badRequest("SAME_DAY", "Women's health WFH is taken on the day itself: pick today.");
       }
       const used = await one<{ n: number }>(
         `SELECT count(*)::int AS n FROM day_requests WHERE user_id = $1 AND kind = 'wh_wfh'
@@ -92,7 +92,7 @@ daysRouter.post("/", async (req, res) => {
         client,
       );
       if ((used?.n ?? 0) >= WELLNESS_PER_MONTH) {
-        throw badRequest("MONTH_LIMIT", `You've used your ${WELLNESS_PER_MONTH} Women Wellness days for ${monthName(today)}.`);
+        throw badRequest("MONTH_LIMIT", `You've used your ${WELLNESS_PER_MONTH} Women's health days for ${monthName(today)}.`);
       }
     }
 
@@ -164,7 +164,7 @@ daysRouter.post("/", async (req, res) => {
          SELECT $1, $2, 'wh_wfh', d, $3, 'approved', NULL, $5 FROM unnest($4::date[]) d`,
         [groupId, user.id, input.reason, dates, now()],
       );
-      await notifyHR(`${user.name}: Women Wellness WFH`, when, "/admin/attendance", client);
+      await notifyHR(`${user.name}: Women's health WFH`, when, "/admin/attendance", client);
       const mgr = await one<{ managerId: string | null }>('SELECT manager_id AS "managerId" FROM users WHERE id = $1', [user.id], client);
       if (mgr?.managerId) await notify(mgr.managerId, `${user.name} is working from home today`, when, "/team", client);
       return { groupId, status: "approved", dates };

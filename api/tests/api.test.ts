@@ -215,7 +215,7 @@ describe("US7/US8 leave", () => {
   });
 });
 
-describe("US9 WFH (WFH Policy): Extended WFH, Women Wellness and On duty", () => {
+describe("US9 WFH (WFH Policy): Extended WFH, Women's health and On duty", () => {
   it("Extended WFH: one stretch, a week's notice, 7 working days in 1 stretch until March 2027", async () => {
     const early = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-14"], reason: "Family function" });
     expect(early.body.code).toBe("NOTICE");
@@ -238,12 +238,12 @@ describe("US9 WFH (WFH Policy): Extended WFH, Women Wellness and On duty", () =>
     expect(r.status).toBe(409);
   });
 
-  it("offers Women Wellness WFH only to women", async () => {
+  it("offers Women's health WFH only to women", async () => {
     const r = await emp2.post("/days", { kind: "wh_wfh", dates: ["2026-12-10"] });
     expect(r.status).toBe(403);
   });
 
-  it("Women Wellness WFH: same day, 2 a month, no carry-over", async () => {
+  it("Women's health WFH: same day, 2 a month, no carry-over", async () => {
     const future = await emp.post("/days", { kind: "wh_wfh", dates: ["2026-12-14"] });
     expect(future.body.code).toBe("SAME_DAY");
     await pool.query(
@@ -256,13 +256,13 @@ describe("US9 WFH (WFH Policy): Extended WFH, Women Wellness and On duty", () =>
     await pool.query("DELETE FROM day_requests WHERE user_id = $1 AND kind = 'wh_wfh'", [ids.emp]);
   });
 
-  it("Women Wellness WFH needs no approval; HR is told, the manager hears only 'working from home'", async () => {
+  it("Women's health WFH needs no approval; HR is told, the manager hears only 'working from home'", async () => {
     const r = await emp.post("/days", { kind: "wh_wfh", dates: ["2026-12-10"], reason: "Period cramps" });
     expect(r.status).toBe(201);
     expect(r.body.status).toBe("approved");
     expect(((await mgr.get("/approvals")).body.items as { id: string }[]).some((i) => i.id === r.body.groupId)).toBe(false);
     const hrNotes = JSON.stringify((await hr.get("/notifications")).body);
-    expect(hrNotes).toMatch(/Women Wellness/);
+    expect(hrNotes).toMatch(/Women's health/);
     const mgrNotes = JSON.stringify((await mgr.get("/notifications")).body);
     expect(mgrNotes).toMatch(/working from home today/);
     expect(mgrNotes).not.toMatch(/cramps|Wellness|health/i);

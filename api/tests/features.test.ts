@@ -475,7 +475,7 @@ describe("New employee leave: worked out from the joining date, manual only lowe
     employmentType: "full_time", role: "employee", ...extra,
   });
 
-  it("previews the rest of the year up front (2 a month left, 1 for an intern), and Women Wellness by gender", async () => {
+  it("previews the rest of the year up front (2 a month left, 1 for an intern), and Women's health by gender", async () => {
     const feb = (await hr.get("/hr/leave-preview?joiningDate=2027-02-01&gender=female")).body;
     expect(feb).toMatchObject({ leave: 4, months: 2, perYear: 24, womensHealthPerMonth: 2 });
     const dec = (await hr.get("/hr/leave-preview?joiningDate=2026-12-10&gender=male")).body;

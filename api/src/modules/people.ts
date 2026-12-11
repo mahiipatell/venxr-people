@@ -183,7 +183,7 @@ peopleRouter.get("/:id", async (req, res) => {
 
 /**
  * Where a colleague is today, for their profile (design E10: "In office today"). Never says
- * which leave or WFH kind: Women Wellness and leave types stay private.
+ * which leave or WFH kind: Women's health and leave types stay private.
  */
 async function todayStatus(userId: string): Promise<"in_office" | "wfh" | "on_duty" | "on_leave" | null> {
   const today = todayIST();

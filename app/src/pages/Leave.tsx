@@ -158,6 +158,10 @@ function LeaveForm({ overview }: { overview: Overview }) {
                 {t.name}
               </button>
             ))}
+            {/* Women's health: 2 WFH days a month for women only, today only, no approval. Not shown to men. */}
+            {me.gender === "female" && (
+              <button className="chip" onClick={() => navigate("/wfh?kind=wh_wfh")}><Icon name="heart" size="s" />Women's health</button>
+            )}
           </div>
           <p className="hint">
             {type?.unpaid

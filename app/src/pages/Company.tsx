@@ -262,8 +262,8 @@ export function HowToStart() {
           <p className="p">You get 24 earned leaves for the year, all available from the start: take them whenever you like (joining mid-year gets 2 for each month left; 1 a month while on probation or as an intern). Leave of 3 or more days needs a week's notice. Half days (10:00–2:30 or 2:30–7:00) are for earned leave only. Tap <b>Apply leave</b> on Home.</p>
         </section>
         <section className="card" style={{ gap: 8 }}>
-          <h2 className="t3">4. Extended WFH and Women Wellness</h2>
-          <p className="p"><b>Extended WFH</b> is one stretch, asked a week ahead, approved by your manager (7 working days until 31 March 2027). <b>Women Wellness WFH</b>: up to 2 days a month, on the day itself, no approval; your manager only hears that you're working from home.</p>
+          <h2 className="t3">4. Extended WFH and Women's health</h2>
+          <p className="p"><b>Extended WFH</b> is one stretch, asked a week ahead, approved by your manager (7 working days until 31 March 2027). <b>Women's health WFH</b>: up to 2 days a month, on the day itself, no approval; your manager only hears that you're working from home.</p>
         </section>
         <section className="card" style={{ gap: 8 }}>
           <h2 className="t3">5. Who approves</h2>

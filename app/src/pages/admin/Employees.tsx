@@ -402,7 +402,7 @@ function LeavePreview({ data, loading, gender, manual, onManual, value, onValue,
             <p className="s">Plus extended WFH as per policy</p>
           </div>
           <div>
-            <p className="s">Women Wellness WFH</p>
+            <p className="s">Women's health WFH</p>
             <p className="t2">{gender === "female" ? `${data.womensHealthPerMonth} a month` : gender === "" ? "If female: 2 a month" : "Not applicable"}</p>
             <p className="s">{gender === "male" || gender === "non_binary" ? "Only for women" : "Unused days don't carry over"}</p>
           </div>

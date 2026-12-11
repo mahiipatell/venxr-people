@@ -1,5 +1,5 @@
 // Request WFH (design: E06b), following the Venxr WFH Policy: Extended WFH (one stretch, a week's
-// notice, manager approves), swapping this week's Wednesday WFH (manager approves), Women Wellness
+// notice, manager approves), swapping this week's Wednesday WFH (manager approves), Women's health
 // WFH for women (today only, no approval; the manager only hears "working from home") and On duty.
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -12,7 +12,7 @@ import { days as daysText, shortDay } from "../lib/format";
 import { Banner, ErrorState, Field, Icon, MonthGrid, Skeleton, Spinner, TopBar, cx, useToast } from "../components/kit";
 import type { Overview } from "./Leave";
 
-const TITLES: Record<DayKind, string> = { wfh: "Extended WFH", on_duty: "Request On duty", wh_wfh: "Women Wellness WFH", wed_swap: "Swap Wednesday WFH" };
+const TITLES: Record<DayKind, string> = { wfh: "Extended WFH", on_duty: "Request On duty", wh_wfh: "Women's health WFH", wed_swap: "Swap Wednesday WFH" };
 
 export default function RequestWfh() {
   const me = useMe();
@@ -59,7 +59,7 @@ export default function RequestWfh() {
   });
 
   function toggle(d: string) {
-    // One day for a swap or Women Wellness; Extended WFH and On duty take several.
+    // One day for a swap or Women's health; Extended WFH and On duty take several.
     if (kind === "wed_swap" || kind === "wh_wfh") return setPicked((p) => (p[0] === d ? [] : [d]));
     setPicked((p) => (p.includes(d) ? p.filter((x) => x !== d) : [...p, d].sort()));
   }
@@ -67,7 +67,7 @@ export default function RequestWfh() {
   const kinds: [DayKind, string][] = [
     ["wfh", "Extended"],
     ["wed_swap", "Swap Wed"],
-    ...(me.gender === "female" ? [["wh_wfh", "Wellness"] as [DayKind, string]] : []),
+    ...(me.gender === "female" ? [["wh_wfh", "Women's health"] as [DayKind, string]] : []),
     ["on_duty", "On duty"],
   ];
   const needsReason = kind !== "wh_wfh";
@@ -153,7 +153,7 @@ export default function RequestWfh() {
           </section>
         )}
 
-        {kind === "wh_wfh" && left !== null && <p className="hint">{Math.max(0, left)} of {usage.whWfh.limit} Women Wellness days left this month.</p>}
+        {kind === "wh_wfh" && left !== null && <p className="hint">{Math.max(0, left)} of {usage.whWfh.limit} Women's health days left this month.</p>}
 
         {picked.length > 0 && (
           <div className="r8 wrap" aria-label="Picked days">

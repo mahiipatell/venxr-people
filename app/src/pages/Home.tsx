@@ -399,7 +399,7 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
         <div className="r8" style={{ flexWrap: "wrap" }}>
           <span className="chip off">Leave {b.available}</span>
           {wfhLeft != null && <span className="chip off">Extended WFH {wfhLeft}</span>}
-          {whLeft != null && <span className="chip off">Women Wellness {whLeft}</span>}
+          {whLeft != null && <span className="chip off">Women's health {whLeft}</span>}
         </div>
         {lastSynced && <p className="s">Saved from {lastSynced}. May be out of date.</p>}
       </section>
@@ -411,7 +411,7 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
   const tiles: { label: string; n: number | null; of: string; pct: number; to: string; bg: string }[] = [
     { label: "Leave", n: b.available, of: ` / ${earned}`, pct: earned ? b.available / earned : 0, to: "/leave", bg: "lil" },
     { label: "Extended WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: wfh ? ` / ${wfh.limit}` : "", pct: wfh && wfh.limit ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "sky" },
-    ...(female && wh ? [{ label: "Women Wellness", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "grn" }] : []),
+    ...(female && wh ? [{ label: "Women's health", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "grn" }] : []),
     // Leave types HR added with their own allowance (e.g. Mental health 2 a year).
     ...((overview?.types ?? []) as any[]).filter((t) => t.own).map((t) => ({
       label: t.name, n: t.own.left, of: ` / ${t.own.of}`, pct: t.own.of ? t.own.left / t.own.of : 0, to: "/leave", bg: "lil",
