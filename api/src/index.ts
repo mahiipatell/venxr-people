@@ -25,7 +25,7 @@ if (config.SENTRY_DSN) {
 const { createApp } = await import("./app");
 const { migrate } = await import("./db/migrate");
 const { seedBase } = await import("./seed/base");
-const { closeStaleSessions } = await import("./modules/attendance");
+const { closeStaleSessions, autoCheckOut } = await import("./modules/attendance");
 const { pool } = await import("./db/pool");
 
 const { initSecret } = await import("./lib/tokens");
@@ -51,6 +51,7 @@ const { routeWaiting } = await import("./lib/routing");
 const timer = setInterval(() => {
   closeStaleSessions().catch((err) => console.error("closeStaleSessions failed:", err.message));
   routeWaiting().catch((err) => console.error("routeWaiting failed:", err.message));
+  autoCheckOut().catch((err) => console.error("autoCheckOut failed:", err.message));
 }, 10 * 60 * 1000);
 
 // Shut down cleanly when Render restarts the service.

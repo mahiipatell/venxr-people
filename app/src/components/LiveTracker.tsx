@@ -22,9 +22,14 @@ export default function LiveTracker() {
     let watcherId: string | null = null;
     let lastSent = 0;
     const onResult = (r: { action: string; locationName?: string }) => {
-      if (r.action === "paused" || r.action === "resumed") {
+      if (r.action !== "none") {
         qc.invalidateQueries();
-        toast({ text: r.action === "paused" ? `Check-in paused: you're outside ${r.locationName ?? "the office"}. Time stops until you're back.` : `Check-in resumed at ${r.locationName ?? "the office"}.`, tone: "info", wide: true });
+        toast({ text: ({
+            paused: `Check-in paused: you're outside ${r.locationName ?? "the office"}. Time stops until you're back.`,
+            resumed: `Check-in resumed at ${r.locationName ?? "the office"}.`,
+            checked_in: `You're at ${r.locationName ?? "the office"}: checked in automatically.`,
+            checked_out: `Your shift is over and you've left: checked out automatically.`,
+          } as Record<string, string>)[r.action] ?? "Attendance updated.", tone: "info", wide: true });
       }
     };
     const start = async () => {
@@ -81,11 +86,16 @@ export default function LiveTracker() {
         const r = await api<{ action: string; locationName?: string }>("/attendance/ping", {
           body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) },
         });
-        if (r.action === "paused" || r.action === "resumed") {
+        if (r.action !== "none") {
           for (const k of ["today", "attendance-today", "history"]) qc.invalidateQueries({ queryKey: [k] });
           qc.invalidateQueries();
           toast({
-            text: r.action === "paused" ? `Check-in paused: you're outside ${r.locationName ?? "the office"}. Time stops until you're back.` : `Check-in resumed at ${r.locationName ?? "the office"}.`,
+            text: ({
+            paused: `Check-in paused: you're outside ${r.locationName ?? "the office"}. Time stops until you're back.`,
+            resumed: `Check-in resumed at ${r.locationName ?? "the office"}.`,
+            checked_in: `You're at ${r.locationName ?? "the office"}: checked in automatically.`,
+            checked_out: `Your shift is over and you've left: checked out automatically.`,
+          } as Record<string, string>)[r.action] ?? "Attendance updated.",
             tone: "info",
             wide: true,
           });

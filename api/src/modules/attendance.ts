@@ -28,6 +28,29 @@ export const attendanceRouter = Router();
 
 export const LOCATION_CONSENT_VERSION = 1;
 
+/**
+ * Automatic check-out: a check-in still paused (outside the office) after the shift ends is
+ * closed at the moment the person left; the time away isn't counted.
+ */
+export async function autoCheckOut(sessionId?: string): Promise<number> {
+  const { end } = await shiftHours();
+  const r = await pool.query(
+    `WITH s AS (
+       SELECT id FROM attendance_sessions
+       WHERE status = 'open' AND paused_at IS NOT NULL AND ($1::uuid IS NULL OR id = $1)
+         AND $3::timestamptz AT TIME ZONE 'Asia/Kolkata' >= (work_date + $2::time)
+     )
+     UPDATE attendance_sessions a SET status = 'closed', out_at = a.paused_at, auto_out = true, paused_at = NULL,
+            paused_minutes = (SELECT COALESCE(sum(p.minutes), 0) FROM attendance_pauses p WHERE p.session_id = a.id AND p.ended_at IS NOT NULL),
+            minutes = GREATEST(0, floor(extract(epoch FROM (a.paused_at - a.in_at)) / 60)::int
+              - (SELECT COALESCE(sum(p.minutes), 0) FROM attendance_pauses p WHERE p.session_id = a.id AND p.ended_at IS NOT NULL))
+     FROM s WHERE a.id = s.id`,
+    [sessionId ?? null, end, now()],
+  );
+  if (r.rowCount) await pool.query(`DELETE FROM attendance_pauses p USING attendance_sessions a WHERE p.session_id = a.id AND a.status = 'closed' AND p.ended_at IS NULL`);
+  return r.rowCount ?? 0;
+}
+
 /** Sessions left open 16 hours after check-in become "Incomplete" and count 0 minutes. */
 export async function closeStaleSessions(userId?: string): Promise<number> {
   const res = await pool.query(
@@ -246,12 +269,38 @@ attendanceRouter.post("/ping", async (req, res) => {
     `SELECT id, mode, paused_at AS "pausedAt" FROM attendance_sessions WHERE user_id = $1 AND status = 'open'`,
     [user.id],
   );
-  if (!open || (open.mode !== "office" && open.mode !== "client")) return none("not_in_office");
   const t = now();
+  if (!open) {
+    // Arrived inside the boundary and not checked in yet today: check in automatically.
+    if (near.out > 0) return none("outside");
+    const already = await one("SELECT 1 FROM attendance_sessions WHERE user_id = $1 AND work_date = $2", [user.id, today]);
+    if (already) return none("done_today");
+    const leave = await one(
+      "SELECT 1 FROM leave_requests WHERE user_id = $1 AND status = 'approved' AND half = 'none' AND $2 BETWEEN start_date AND end_date",
+      [user.id, today],
+    );
+    if (leave) return none("on_leave");
+    const consent = await one("SELECT 1 FROM consents WHERE user_id = $1 AND kind = 'location'", [user.id]);
+    if (!consent) return none("no_consent");
+    try {
+      await query(
+        `INSERT INTO attendance_sessions (user_id, work_date, mode, location_id, in_at, in_lat, in_lng, in_accuracy)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [user.id, today, near.type === "client" ? "client" : "office", near.id, t, lat, lng, accuracy],
+      );
+    } catch (err) {
+      if ((err as { code?: string }).code === "23505") return none("already_in");
+      throw err;
+    }
+    return res.json({ action: "checked_in", locationName: near.name });
+  }
+  if (open.mode !== "office" && open.mode !== "client") return none("not_in_office");
   if (!open.pausedAt && near.out > margin) {
     // Left the boundary: pause the work time (the check-in stays open).
     const r = await pool.query(`UPDATE attendance_sessions SET paused_at = $2 WHERE id = $1 AND paused_at IS NULL`, [open.id, t]);
     if (r.rowCount) await query(`INSERT INTO attendance_pauses (session_id, started_at, lat, lng) VALUES ($1, $2, $3, $4)`, [open.id, t, lat, lng]);
+    // Left after the shift ended: that's the end of the day.
+    if (await autoCheckOut(open.id)) return res.json({ action: "checked_out", locationName: near.name });
     return res.json({ action: "paused", locationName: near.name });
   }
   if (open.pausedAt && near.out === 0) {

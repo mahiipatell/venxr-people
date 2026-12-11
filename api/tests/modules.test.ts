@@ -323,3 +323,23 @@ describe("Office boundary with 4 corners", () => {
     await pool.query(`UPDATE locations SET corners = NULL`);
   });
 });
+
+describe("Automatic check-in and check-out", () => {
+  it("checks in on arrival and out when leaving after the shift", async () => {
+    at("2026-12-30T04:00:00Z"); // Wed 9:30 AM IST, not checked in
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat + 0.03, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_in");
+    at("2026-12-30T08:00:00Z"); // 1:30 PM: lunch outside → paused, not checked out
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat + 0.03, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("paused");
+    at("2026-12-30T08:30:00Z");
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("resumed");
+    at("2026-12-30T13:45:00Z"); // 7:15 PM: leaves after the shift → checked out at 7:15
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat + 0.03, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_out");
+    const s = (await pool.query("SELECT minutes, paused_minutes, status FROM attendance_sessions WHERE user_id = (SELECT id FROM users WHERE email='emp@venxr.tech') AND work_date = '2026-12-30'")).rows[0];
+    expect(s.status).toBe("closed");
+    expect(s.paused_minutes).toBe(30);
+    expect(s.minutes).toBe(9 * 60 + 45 - 30); // 9:30 AM to 7:15 PM, less the 30-minute pause
+    // Back near the office later: no second automatic check-in the same day.
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
+  });
+});
