@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { initSentry } from "./lib/sentry";
 import { initTheme } from "./lib/theme";
+import { registerSW } from "virtual:pwa-register";
 import "@fontsource/poppins/400.css";
 import "@fontsource/poppins/500.css";
 import "@fontsource/poppins/700.css";
@@ -41,3 +42,16 @@ createRoot(document.getElementById("root")!).render(
     </ErrorBoundary>
   </StrictMode>,
 );
+
+// Pick up new versions without a manual refresh: check every minute and when the app comes
+// back on screen; when a new version is ready the page reloads itself (autoUpdate).
+const updateSW = registerSW({
+  immediate: true,
+  onRegisteredSW(_url, reg) {
+    if (!reg) return;
+    const check = () => { reg.update().catch(() => undefined); };
+    setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && check());
+  },
+});
+void updateSW;
