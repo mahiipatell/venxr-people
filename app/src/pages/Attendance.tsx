@@ -5,6 +5,7 @@ import { eachDate, isWeekend } from "@venxr/shared/src/dates";
 import { api } from "../lib/api";
 import { clock, dayTitle, hoursMinutes, todayIST } from "../lib/format";
 import { ErrorState, Icon, MonthGrid, Skeleton, Status, TopBar, cx } from "../components/kit";
+import { useMe } from "../lib/auth";
 
 type DayState = "present" | "wfh" | "leave" | "incomplete" | "corrected" | "holiday" | "off" | "absent" | "future";
 
@@ -15,15 +16,20 @@ const STYLE: Record<string, React.CSSProperties> = {
   incomplete: { background: "var(--amber-bg)", color: "var(--amber-ink)", boxShadow: "inset 0 0 0 2px var(--amber)" },
   corrected: { background: "var(--green-bg)", color: "var(--green-ink)", boxShadow: "inset 0 0 0 2px var(--green-ink)" },
 };
+// Same order as the design (E08).
 const LEGEND: [DayState, string][] = [
   ["present", "Present"],
+  ["corrected", "Corrected by HR"],
   ["wfh", "WFH"],
   ["leave", "Leave"],
   ["incomplete", "Incomplete"],
-  ["corrected", "Corrected by HR"],
 ];
+const RING: Partial<Record<DayState, string>> = { corrected: "var(--green-ink)", incomplete: "var(--amber)" };
 
 export default function MyAttendance() {
+  const me = useMe();
+  // Attendance is a bottom-bar tab for employees (no back button); managers reach it from Home.
+  const lead = me.isManager || me.isHR;
   const today = todayIST();
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState(today);
@@ -65,7 +71,7 @@ export default function MyAttendance() {
 
   return (
     <>
-      <TopBar title="My attendance" back />
+      <TopBar title="Attendance" back={lead ? true : undefined} />
       <main className="bd pb">
         {q.isPending ? (
           <Skeleton h={360} />
@@ -83,10 +89,19 @@ export default function MyAttendance() {
                 maxMonth={today.slice(0, 7)}
                 cell={(d, n) => {
                   const v = byDay.get(d);
+                  const coloured = Boolean(STYLE[v?.state ?? ""]);
+                  // Selected: a navy ring outside the tile. Today: a navy ring inside (a circle when the day has no colour).
+                  const inner = v && RING[v.state] ? `inset 0 0 0 2px ${RING[v.state]}` : d === today ? "inset 0 0 0 2px var(--navy)" : "";
+                  const outer = d === selected ? "0 0 0 3px var(--navy)" : "";
                   return (
                     <button
-                      className={cx("d tile", (v?.state === "off" || v?.state === "holiday") && "off", d === today && "today", d === selected && !STYLE[v?.state ?? ""] && "sel")}
-                      style={{ ...(STYLE[v?.state ?? ""] ?? {}), ...(d === selected && STYLE[v?.state ?? ""] ? { boxShadow: "inset 0 0 0 2px var(--navy)", fontWeight: 700 } : {}) }}
+                      className={cx("d", coloured && "tile", (v?.state === "off" || v?.state === "holiday") && "off")}
+                      style={{
+                        ...(STYLE[v?.state ?? ""] ?? {}),
+                        boxShadow: [inner, outer].filter(Boolean).join(", ") || "none",
+                        ...(d === selected || d === today ? { fontWeight: 700 } : {}),
+                        ...(!coloured && d === selected && d !== today ? { background: "var(--lavender)" } : {}),
+                      }}
                       aria-pressed={d === selected}
                       aria-label={`${dayTitle(d)}: ${labelFor(v?.state)}`}
                       onClick={() => setSelected(d)}
@@ -108,8 +123,8 @@ export default function MyAttendance() {
             {day && (
               <section className="card" style={{ padding: 16, gap: 16 }} aria-live="polite">
                 <div className="r8 sp">
-                  <h2 className="t3">{dayTitle(selected)}</h2>
-                  <DayStatus state={day.state} />
+                  <h2 className="t3" style={{ fontWeight: 700 }}>{longDay(selected)}</h2>
+                  <DayStatus state={day.state === "absent" && selected === today ? "future" : day.state} today={selected === today} />
                 </div>
                 {day.holiday && <p className="p muted"><Icon name="sun" size="s" /> {day.holiday}</p>}
                 {day.sessions.length > 0 ? (
@@ -122,11 +137,17 @@ export default function MyAttendance() {
                         </div>
                       ))}
                     </div>
-                    <p className="s"><Icon name={first.mode === "wfh" ? "home" : first.mode === "on_duty" ? "briefcase" : "pin"} size="s" /> {[...new Set(day.sessions.map((s: any) => s.locationName ?? (s.mode === "wfh" ? "Work from home" : "On duty")))].join(", ")}{day.sessions.length > 1 ? ` · ${day.sessions.length} sessions` : ""}</p>
+                    <p className="s r8"><Icon name={first.mode === "wfh" ? "home" : first.mode === "on_duty" ? "briefcase" : "pin"} size="s" />
+                      <span>
+                        {[...new Set(day.sessions.map((s: any) => s.locationName ?? (s.mode === "wfh" ? "Work from home" : "On duty")))].join(", ")}
+                        {day.sessions.length > 1 ? ` · ${day.sessions.length} sessions` : ""}
+                        {day.state === "corrected" && last.correctedAt ? ` · check-out added by HR on ${shortDayMonth(last.correctedAt)}` : ""}
+                      </span>
+                    </p>
                     {day.state === "incomplete" && <p className="hint">No check-out was recorded. Report your check-out time from Home within 3 days.</p>}
                   </>
                 ) : (
-                  <p className="p muted">{day.state === "leave" ? `On leave${day.leaveHalf && day.leaveHalf !== "none" ? ` (${day.leaveHalf} half)` : ""}.` : day.state === "future" ? "Not yet." : day.state === "off" ? "Weekly off." : day.state === "holiday" ? "Holiday." : "No check-in."}</p>
+                  <p className="p muted">{day.state === "leave" ? `On leave${day.leaveHalf && day.leaveHalf !== "none" ? ` (${day.leaveHalf} half)` : ""}.` : day.state === "future" ? "Not yet." : day.state === "off" ? "Weekly off." : day.state === "holiday" ? "Holiday." : selected === today ? "You haven't checked in today." : "No check-in."}</p>
                 )}
               </section>
             )}
@@ -141,7 +162,13 @@ function labelFor(s: DayState | undefined) {
   return { present: "Present", wfh: "WFH", leave: "Leave", incomplete: "Incomplete", corrected: "Corrected by HR", holiday: "Holiday", off: "Weekly off", absent: "No check-in", future: "Upcoming" }[s ?? "future"];
 }
 
-function DayStatus({ state }: { state: DayState }) {
+function DayStatus({ state, today }: { state: DayState; today?: boolean }) {
   const tone = ({ present: "ok", corrected: "ok", wfh: "nav", leave: "lil", incomplete: "wait", absent: "bad", holiday: "gry", off: "gry", future: "gry" } as const)[state];
-  return <Status tone={tone}>{labelFor(state)}</Status>;
+  return <Status tone={tone}>{today && state === "future" ? "Not checked in yet" : labelFor(state)}</Status>;
 }
+
+const longDay = (d: string) => {
+  const t = new Date(`${d}T00:00:00Z`);
+  return `${t.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" })}, ${t.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" })}`;
+};
+const shortDayMonth = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });

@@ -262,3 +262,17 @@ describe("Report a problem", () => {
     expect(notes[0].title).toBe("Problem reported by Esha Employee");
   });
 });
+
+describe("Notifications: tap one, or mark all", () => {
+  it("marks only the tapped notification read", async () => {
+    const before = (await lead.get("/notifications")).body;
+    const unread = before.items.filter((n: any) => !n.readAt);
+    expect(unread.length).toBeGreaterThan(1);
+    expect((await lead.post("/notifications/read", { id: unread[0].id })).status).toBe(200);
+    const after = (await lead.get("/notifications")).body;
+    expect(after.unread).toBe(before.unread - 1);
+    expect(after.items.find((n: any) => n.id === unread[0].id).readAt).toBeTruthy();
+    await lead.post("/notifications/read");
+    expect((await lead.get("/notifications")).body.unread).toBe(0);
+  });
+});

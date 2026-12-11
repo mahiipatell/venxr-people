@@ -32,7 +32,9 @@ notificationsRouter.get("/", async (req, res) => {
 
 notificationsRouter.post("/read", async (req, res) => {
   const user = me(req);
-  await pool.query("UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL", [user.id]);
+  // One notification (tapped), or all of them ("Mark all read").
+  const id = typeof req.body?.id === "string" && /^[0-9a-f-]{36}$/i.test(req.body.id) ? req.body.id : null;
+  await pool.query("UPDATE notifications SET read_at = now() WHERE user_id = $1 AND read_at IS NULL AND ($2::uuid IS NULL OR id = $2)", [user.id, id]);
   res.json({ ok: true });
 });
 

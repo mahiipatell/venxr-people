@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { ago, longYearDate, todayIST } from "../lib/format";
 import { Markdown } from "../components/Markdown";
-import { Banner, EmptyState, ErrorState, Icon, Skeleton, Spinner, Status, TopBar, useToast } from "../components/kit";
+import { Banner, EmptyState, ErrorState, Icon, Skeleton, Spinner, Status, TopBar, useToast, type IconName } from "../components/kit";
 
 const PdfView = lazy(() => import("../components/PdfView"));
 
@@ -23,7 +23,23 @@ export function Notifications() {
     ["Today", (q.data?.items ?? []).filter((n) => isToday(n.createdAt))],
     ["Earlier", (q.data?.items ?? []).filter((n) => !isToday(n.createdAt))],
   ];
-  const tone = (n: any) => (/reject|declin|overdue|incomplete|missed/i.test(n.title) ? "bad" : /approv|cleared|welcome/i.test(n.title) ? "ok" : "");
+  const markOne = useMutation({
+    mutationFn: (id: string) => api("/notifications/read", { body: { id } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["notifications"] }),
+  });
+  // Design E08: a green tick for approvals and completions, a red cross for rejections, amber for nudges.
+  const kind = (n: any): { tone: string; icon: IconName } =>
+    /reject|declin|sent back|cancel/i.test(n.title)
+      ? { tone: "bad", icon: "x" }
+      : /overdue|incomplete|missed|forgot|reminder|waiting|due/i.test(n.title)
+        ? { tone: "wait", icon: "clock" }
+        : /approv|complete|cleared|welcome|agreed|added your|confirmed|rated|got /i.test(n.title)
+          ? { tone: "ok", icon: "check" }
+          : { tone: "", icon: "bell" };
+  const when = (iso: string, todayGroup: boolean) =>
+    todayGroup
+      ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).toUpperCase()
+      : new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
 
   return (
     <>
@@ -36,7 +52,7 @@ export function Notifications() {
           ) : <span />
         }
       />
-      <main className="bd">
+      <main className="bd pb" style={{ gap: 8 }}>
         {q.isPending ? (
           <><Skeleton h={72} /><Skeleton h={72} /></>
         ) : q.error ? (
@@ -44,31 +60,30 @@ export function Notifications() {
         ) : q.data.items.length === 0 ? (
           <EmptyState icon="bell" title="No notifications yet" body="Approvals, reminders and updates from HR show up here." />
         ) : (
-          groups.map(([label, list]) =>
+          groups.map(([label, list], gi) =>
             list.length ? (
-              <section key={label} className="col" style={{ gap: 8 }}>
+              <section key={label} className="col" style={{ gap: 8, marginTop: gi > 0 && groups[0][1].length ? 8 : 0 }}>
                 <h2 className="s b" style={{ color: "var(--navy)" }}>{label}</h2>
-                <div className="list">
-                  {list.map((n) => (
+                {list.map((n) => {
+                  const k = kind(n);
+                  return (
                     <button
                       key={n.id}
-                      className="li"
-                      style={{ alignItems: "flex-start" }}
+                      className={`li note${n.readAt ? " read" : ""}`}
                       onClick={() => {
-                        if (!n.readAt) markAll.mutate();
+                        if (!n.readAt) markOne.mutate(n.id);
                         if (n.link) navigate(n.link.replace(/^\/team\/approvals$/, "/approvals"));
                       }}
                     >
-                      <span className={`ico m ${tone(n)}`}><Icon name={tone(n) === "bad" ? "warn" : tone(n) === "ok" ? "check" : "bell"} /></span>
+                      <span aria-label={n.readAt ? undefined : "Unread"} className="udot" style={{ background: n.readAt ? "transparent" : "var(--navy)" }} />
+                      <span className={`ico ${k.tone}`} style={{ width: 40, height: 40, borderRadius: 999 }}><Icon name={k.icon} size="s" /></span>
                       <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
-                        <span className={n.readAt ? "p" : "p b"}>{n.title}</span>
-                        {n.body && <span className="s">{n.body}</span>}
-                        <span className="s">{ago(n.createdAt)}</span>
+                        <span className={n.readAt ? "p" : "p b"}>{n.title}{n.body && !/^\s*$/.test(n.body) ? <span className="nb">{` ${n.body}`}</span> : null}</span>
+                        <span className="s">{when(n.createdAt, label === "Today")}</span>
                       </span>
-                      {!n.readAt && <span aria-label="Unread" style={{ width: 8, height: 8, borderRadius: 999, background: "var(--navy)", marginTop: 8, flex: "none" }} />}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </section>
             ) : null,
           )

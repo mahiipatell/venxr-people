@@ -100,13 +100,7 @@ function SideMenu({ onClose }: { onClose: () => void }) {
         </div>
       </nav>
       </>}
-      {confirmOut && (
-        <Sheet title="Log out of People?" onClose={onClose}>
-          <p className="p muted">You'll need a code sent to {me.email} to sign back in. If you're checked in, your timer keeps running.</p>
-          <button className="btn" style={{ background: "var(--coral)", color: "var(--navy)" }} onClick={() => signOut()}><Icon name="logout" />Log out</button>
-          <button className="btn sec" onClick={() => setConfirmOut(false)}>Stay signed in</button>
-        </Sheet>
-      )}
+      {confirmOut && <LogoutSheet onClose={onClose} />}
       {reporting && <ReportSheet onClose={onClose} page={start} />}
     </>
   );
@@ -126,6 +120,19 @@ function ReportSheet({ onClose, page }: { onClose: () => void; page: string }) {
       </Field>
       {send.error && <p className="errt" role="alert"><Icon name="warn" size="s" />{send.error.message}</p>}
       <button className="btn" disabled={msg.trim().length < 5 || send.isPending} onClick={() => send.mutate()}>{send.isPending ? <Spinner white /> : null}Send</button>
+    </Sheet>
+  );
+}
+
+/** Log out, confirmed first (design E15). */
+export function LogoutSheet({ onClose }: { onClose: () => void }) {
+  const me = useMe();
+  const { signOut } = useAuth();
+  return (
+    <Sheet title="Log out of People?" onClose={onClose}>
+      <p className="p muted">You'll need a code sent to {me.email} to sign back in. If you're checked in, your timer keeps running.</p>
+      <button className="btn" style={{ background: "var(--coral)", color: "var(--navy)" }} onClick={() => signOut()}><Icon name="logout" />Log out</button>
+      <button className="btn sec" onClick={onClose}>Stay signed in</button>
     </Sheet>
   );
 }

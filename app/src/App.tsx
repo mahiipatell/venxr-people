@@ -89,6 +89,7 @@ export default function App() {
         {canApprove && <Route path="approvals" element={<Approvals />} />}
         {lead && <Route path="team/:tab?" element={<Team />} />}
         <Route path="company/:tab?" element={<Company />} />
+        <Route path="notifications" element={<Notifications />} />
         <Route path="people/:id" element={<Person />} />
         <Route path="goals" element={<MyGoals />} />
         <Route path="goals/:userId" element={<PersonGoals />} />
@@ -100,7 +101,6 @@ export default function App() {
         <Route path="how-to-start" element={<HowToStart />} />
         <Route path="wfh" element={<RequestWfh />} />
         <Route path="missed/:id" element={<MissedCheckout />} />
-        <Route path="notifications" element={<Notifications />} />
         <Route path="people" element={<Navigate to="/company" replace />} />
         <Route path="org" element={<OrgChart />} />
         <Route path="badges" element={<Badges />} />

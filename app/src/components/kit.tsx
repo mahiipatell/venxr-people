@@ -213,6 +213,7 @@ export function TopBar({ title, sub, hi, lead, back, right, bell = !back }: { ti
 // and HR get Approvals, Team and Company.
 // Pages that belong to a tab (design: a colleague's profile keeps Company lit, My goals keeps Profile lit).
 const SECTION: Record<string, string[]> = {
+  "/": ["/notifications"],
   "/company": ["/people", "/org", "/badges", "/policies"],
   "/profile": ["/goals", "/expenses"],
   "/team": ["/reviews"],

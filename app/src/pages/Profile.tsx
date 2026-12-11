@@ -6,6 +6,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 import { EMPLOYMENT_LABELS, GENDER_LABELS, type EmploymentType, type Gender } from "@venxr/shared/src/constants";
 import { api } from "../lib/api";
 import { useAuth, useMe } from "../lib/auth";
+import { LogoutSheet } from "../components/SideMenu";
 import { formWithFile, shrinkImage } from "../lib/image";
 import { longYearDate } from "../lib/format";
 import { useThemePref, type ThemePref } from "../lib/theme";
@@ -21,6 +22,7 @@ export default function MyProfile() {
   const toast = useToast();
   const [editing, setEditing] = useState<null | "phone" | "personalEmail" | "emergency">(null);
   const [appearance, setAppearance] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const photo = useMutation({
     mutationFn: async (file: File) => api("/me/photo", { form: formWithFile(await shrinkImage(file, 512), "photo.jpg") }),
@@ -39,56 +41,59 @@ export default function MyProfile() {
             <button className="ib" style={{ color: "inherit" }} aria-label="Appearance: light or dark" onClick={() => setAppearance(true)}>
               <Icon name="moon" />
             </button>
-            <button className="ib" style={{ color: "inherit" }} aria-label="Sign out" onClick={() => signOut()}>
+            <button className="ib" style={{ color: "inherit" }} aria-label="Log out" onClick={() => setLoggingOut(true)}>
               <Icon name="logout" />
             </button>
           </>
         }
       />
       <main className="bd pb">
-        <section className="center" style={{ gap: 8 }}>
-          <Avatar name={me.name} photoUrl={me.photoUrl} size="lg" />
-          <h2 className="t2">{me.name}</h2>
-          <p className="s">{me.designation} · {me.employeeCode}</p>
-          <label className="lnk" style={{ cursor: "pointer" }}>
-            {photo.isPending ? <Spinner /> : <Icon name="camera" size="s" />} Change photo
-            <input type="file" className="sr" accept="image/*" onChange={(e) => e.target.files?.[0] && photo.mutate(e.target.files[0])} />
-          </label>
-          {photo.error && <p className="errt"><Icon name="warn" size="s" />{photo.error.message}</p>}
-        </section>
+        <div className="row" style={{ gap: 16 }}>
+          <Avatar name={me.name} photoUrl={me.photoUrl} size="lg" tint="" />
+          <div className="col" style={{ gap: 8, minWidth: 0 }}>
+            <div>
+              <h2 className="t2">{me.name}</h2>
+              <p className="s">{[me.designation, me.employeeCode].filter(Boolean).join(" · ")}</p>
+            </div>
+            <div className="r8 wrap">
+              <Link to="/goals" className="btn sm sec"><Icon name="target" size="s" />My goals</Link>
+              <label className="lnk" style={{ cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8 }}>
+                {photo.isPending && <Spinner />}Change photo
+                <input type="file" className="sr" accept="image/*" onChange={(e) => e.target.files?.[0] && photo.mutate(e.target.files[0])} />
+              </label>
+            </div>
+          </div>
+        </div>
+        {photo.error && <p className="errt"><Icon name="warn" size="s" />{photo.error.message}</p>}
 
-        <section className="card" style={{ padding: 16, gap: 0 }}>
-          <h3 className="t3" style={{ paddingBottom: 8 }}>Personal · you can edit</h3>
+        <section className="card" style={{ gap: 0 }} aria-label="Personal details">
+          <h3 className="t3" style={{ fontWeight: 700, marginBottom: 8 }}>Personal · you can edit</h3>
           <Row label="Phone" value={me.phone ?? "Not added"} onEdit={() => setEditing("phone")} />
           <Row label="Personal email" value={me.personalEmail ?? "Not added"} onEdit={() => setEditing("personalEmail")} />
-          <Row label="Emergency contact" value={me.emergencyName ? `${me.emergencyName} (${me.emergencyRelation}) · ${me.emergencyPhone}` : "Not added"} onEdit={() => setEditing("emergency")} />
-          <Row label="Gender" value={me.gender ? GENDER_LABELS[me.gender as Gender] : "Not set"} last />
+          <Row label="Emergency contact" value={me.emergencyName ? `${me.emergencyName} (${me.emergencyRelation})` : "Not added"} onEdit={() => setEditing("emergency")} />
         </section>
 
-        <section className="card" style={{ padding: 16, gap: 0 }}>
-          <h3 className="t3" style={{ paddingBottom: 8 }}>Job · set by HR</h3>
+        <section className="card" style={{ gap: 0 }} aria-label="Job details">
+          <h3 className="t3" style={{ fontWeight: 700, marginBottom: 8 }}>Job · set by HR</h3>
           <Row label="Work email" value={me.email} locked />
+          <Row label="Employment type" value={EMPLOYMENT_LABELS[me.employmentType as EmploymentType] ?? me.employmentType} locked />
           <Row label="Department" value={me.department} locked />
           <Row label="Reporting manager" value={me.managerName ?? "None (HR approves)"} locked />
           <Row label="Date of joining" value={longYearDate(me.joiningDate)} locked />
-          <Row label="Employment type" value={EMPLOYMENT_LABELS[me.employmentType as EmploymentType] ?? me.employmentType} locked />
-          {me.probationEndDate && <Row label="Probation ends" value={longYearDate(me.probationEndDate)} locked last />}
+          {me.probationEndDate && <Row label="Probation ends" value={longYearDate(me.probationEndDate)} locked />}
         </section>
 
-        <BadgeShelf userId={me.id} name={me.name} />
-        <nav className="list" aria-label="More">
-          {me.isHR && <MenuLink to="/admin" icon="sliders" label="HR admin" sub="Employees, onboarding, leave policy" />}
-          {(me.isManager || me.isHR) && <MenuLink to="/attendance" icon="clock" label="My attendance" />}
-          <MenuLink to="/company" icon="users" label="People" sub="Find anyone, see the org chart" />
-          <MenuLink to="/badges" icon="star" label="Badges" sub="Recognition from across Venxr" />
-          <MenuLink to="/expenses" icon="wallet" label="Expenses" sub="Claim money back, track payment" />
-          {me.isFinance && !me.isManager && !me.isHR && <MenuLink to="/approvals" icon="inbox" label="Approvals" sub="Money checks and expenses to pay" />}
-          <MenuLink to="/company/policies" icon="book" label="HR policies" />
-        </nav>
-        <button className="btn sec" onClick={() => signOut()}><Icon name="logout" />Sign out</button>
+        {(me.isHR || me.isManager || (me.isFinance && !me.isManager && !me.isHR)) && (
+          <nav className="list" aria-label="More">
+            {me.isHR && <MenuLink to="/admin" icon="sliders" label="HR admin" sub="Employees, onboarding, leave policy" />}
+            {(me.isManager || me.isHR) && <MenuLink to="/attendance" icon="clock" label="My attendance" />}
+            {me.isFinance && !me.isManager && !me.isHR && <MenuLink to="/approvals" icon="inbox" label="Approvals" sub="Money checks and expenses to pay" />}
+          </nav>
+        )}
       </main>
       {editing && <EditSheet field={editing} onClose={() => setEditing(null)} />}
       {appearance && <AppearanceSheet onClose={() => setAppearance(false)} />}
+      {loggingOut && <LogoutSheet onClose={() => setLoggingOut(false)} />}
     </>
   );
 }
@@ -126,13 +131,13 @@ function AppearanceSheet({ onClose }: { onClose: () => void }) {
 
 function Row({ label, value, onEdit, locked, last }: { label: string; value: ReactNode; onEdit?: () => void; locked?: boolean; last?: boolean }) {
   return (
-    <div className="row" style={{ padding: "8px 0", borderBottom: last ? 0 : "1px solid var(--lavender)", minHeight: 56 }}>
+    <div className="row sp" style={{ minHeight: onEdit ? 48 : 40, padding: last ? 0 : "2px 0" }}>
       <div className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
         <span className="s">{label}</span>
         <span className="p" style={{ overflowWrap: "anywhere" }}>{value}</span>
       </div>
       {onEdit && (
-        <button className="ib" style={{ color: "var(--navy)" }} aria-label={`Edit ${label.toLowerCase()}`} onClick={onEdit}>
+        <button className="ib" style={{ color: "var(--navy)", width: 40, height: 40 }} aria-label={`Edit ${label.toLowerCase()}`} onClick={onEdit}>
           <Icon name="edit" />
         </button>
       )}
