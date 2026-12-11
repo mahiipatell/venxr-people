@@ -392,7 +392,7 @@ function LeavePreview({ data, loading, gender, manual, onManual, value, onValue,
             <p className="s">Earned leave today</p>
             <p className="t2">{data.leave} {data.leave === 1 ? "day" : "days"}</p>
             <p className="s">
-              {data.perYear === 12 ? "1 a month (intern)" : "2 a month, credited on the 1st"}
+              {data.perYear === 12 ? "1 a month (intern)" : "24 a year, available up front"}
               {data.carriedOver > 0 ? ` · ${data.carriedOver} carried over` : ""}
             </p>
           </div>

@@ -259,7 +259,7 @@ export function HowToStart() {
         </section>
         <section className="card" style={{ gap: 8 }}>
           <h2 className="t3">3. Leave</h2>
-          <p className="p">You get 2 earned leaves on the 1st of each month (24 a year; 1 a month on probation or as an intern). Leave of 3 or more days needs a week's notice. Half days (10:00–2:30 or 2:30–7:00) are for earned leave only. Tap <b>Apply leave</b> on Home.</p>
+          <p className="p">You get 24 earned leaves for the year, all available from the start: take them whenever you like (joining mid-year gets 2 for each month left; 1 a month while on probation or as an intern). Leave of 3 or more days needs a week's notice. Half days (10:00–2:30 or 2:30–7:00) are for earned leave only. Tap <b>Apply leave</b> on Home.</p>
         </section>
         <section className="card" style={{ gap: 8 }}>
           <h2 className="t3">4. Extended WFH and Women Wellness</h2>

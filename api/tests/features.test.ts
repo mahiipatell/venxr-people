@@ -475,25 +475,25 @@ describe("New employee leave: worked out from the joining date, manual only lowe
     employmentType: "full_time", role: "employee", ...extra,
   });
 
-  it("previews 2 days on joining (credited monthly), 1 for an intern, and Women Wellness by gender", async () => {
+  it("previews the rest of the year up front (2 a month left, 1 for an intern), and Women Wellness by gender", async () => {
     const feb = (await hr.get("/hr/leave-preview?joiningDate=2027-02-01&gender=female")).body;
-    expect(feb).toMatchObject({ leave: 2, months: 2, perYear: 24, womensHealthPerMonth: 2 });
+    expect(feb).toMatchObject({ leave: 4, months: 2, perYear: 24, womensHealthPerMonth: 2 });
     const dec = (await hr.get("/hr/leave-preview?joiningDate=2026-12-10&gender=male")).body;
-    expect(dec).toMatchObject({ leave: 2, womensHealthPerMonth: 0 });
+    expect(dec).toMatchObject({ leave: 8, womensHealthPerMonth: 0 });
     const intern = (await hr.get("/hr/leave-preview?joiningDate=2026-12-10&employmentType=intern")).body;
-    expect(intern).toMatchObject({ leave: 1, perYear: 12 });
+    expect(intern).toMatchObject({ leave: 4, perYear: 12 });
   });
 
   it("refuses a manual balance above the worked-out one and saves a lower one", async () => {
-    const high = await hr.post("/hr/employees", person("feb.high@venxr.tech", "2027-02-01", { leaveBalanceToday: 3 }));
+    const high = await hr.post("/hr/employees", person("feb.high@venxr.tech", "2027-02-01", { leaveBalanceToday: 5 }));
     expect(high.status).toBe(400);
     expect(high.body.code).toBe("BALANCE_TOO_HIGH");
-    expect(high.body.details.fields.leaveBalanceToday).toMatch(/2 days/);
+    expect(high.body.details.fields.leaveBalanceToday).toMatch(/4 days/);
 
     const low = await hr.post("/hr/employees", person("feb.low@venxr.tech", "2027-02-01", { leaveBalanceToday: 1 }));
     expect(low.status).toBe(201);
     const { rows } = await pool.query("SELECT sum(delta)::float AS delta FROM leave_adjustments a JOIN users u ON u.id = a.user_id WHERE u.email = 'feb.low@venxr.tech'");
-    expect(rows[0].delta).toBe(-1);
+    expect(rows[0].delta).toBe(-3);
 
     const auto = await hr.post("/hr/employees", person("feb.auto@venxr.tech", "2027-02-01"));
     expect(auto.status).toBe(201);
@@ -506,7 +506,7 @@ describe("New employee leave: worked out from the joining date, manual only lowe
       "Too Many,too.many@venxr.tech,Analyst,Media,2027-02-01,6\n";
     const r = await hr.upload("/hr/employees/import?dryRun=1", "file", csv, "c.csv", "text/csv");
     expect(r.body.errors[0]).toMatchObject({ column: "leave_balance_today" });
-    expect(r.body.errors[0].fix).toMatch(/2 or less/);
+    expect(r.body.errors[0].fix).toMatch(/4 or less/);
   });
 });
 

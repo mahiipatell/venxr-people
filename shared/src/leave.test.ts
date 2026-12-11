@@ -27,13 +27,13 @@ describe("creditsForYear", () => {
       creditsForYear({ joiningDate: "2026-05-20", probationEndDate: null, leaveYear: 2026, asOf: "2027-03-31" }),
     ).toBe(22);
   });
-  it("credits 2 at the start of each month (policy: 24 a year, credited 2 per month)", () => {
-    expect(creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-04-01" })).toBe(2);
-    expect(creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10" })).toBe(18);
+  it("gives the whole year (24) up front, usable any time", () => {
+    expect(creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-04-01" })).toBe(24);
+    expect(creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10" })).toBe(24);
     expect(creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2027-03-31" })).toBe(24);
   });
-  it("interns get 1 a month throughout", () => {
-    expect(creditsForYear({ joiningDate: "2026-10-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10", intern: true })).toBe(3);
+  it("interns get 1 for each month left in the year", () => {
+    expect(creditsForYear({ joiningDate: "2026-10-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10", intern: true })).toBe(6);
   });
   it("credits 1 a month during probation, then 2", () => {
     // Joined 1 Oct, probation ends 31 Dec: Oct, Nov, Dec at 1; Jan, Feb, Mar at 2
@@ -47,7 +47,7 @@ describe("creditsForYear", () => {
 });
 
 describe("balanceForYear", () => {
-  it("carries at most 3 days into April (3 + 2 = 5)", () => {
+  it("carries at most 3 days into April (3 + 24 = 27)", () => {
     const r = balanceForYear({
       joiningDate: "2025-04-01",
       probationEndDate: null,
@@ -56,7 +56,7 @@ describe("balanceForYear", () => {
       activity: new Map([[2025, { used: 10, adjustments: 0 }]]),
     });
     expect(r.carriedOver).toBe(3);
-    expect(r.balance).toBe(5);
+    expect(r.balance).toBe(27);
   });
   it("subtracts approved leave and adds HR adjustments", () => {
     const r = balanceForYear({
@@ -66,18 +66,18 @@ describe("balanceForYear", () => {
       asOf: "2026-12-10",
       activity: new Map([[2026, { used: 8, adjustments: -1.5 }]]),
     });
-    expect(r.balance).toBe(18 - 8 - 1.5);
+    expect(r.balance).toBe(24 - 8 - 1.5);
   });
 });
 
 describe("autoOpeningBalance", () => {
-  it("is what has been credited so far: a December joiner has 2, an April joiner 18 by December", () => {
-    expect(autoOpeningBalance({ joiningDate: "2026-12-11", probationEndDate: null, today: "2026-12-11" })).toMatchObject({ balance: 2, months: 4 });
-    expect(autoOpeningBalance({ joiningDate: "2026-04-01", probationEndDate: null, today: "2026-12-11" }).balance).toBe(18);
-    expect(autoOpeningBalance({ joiningDate: "2026-12-01", probationEndDate: null, today: "2026-12-11", intern: true }).balance).toBe(1);
+  it("is the rest of the year up front: a December joiner has 8, an April joiner 24", () => {
+    expect(autoOpeningBalance({ joiningDate: "2026-12-11", probationEndDate: null, today: "2026-12-11" })).toMatchObject({ balance: 8, months: 4 });
+    expect(autoOpeningBalance({ joiningDate: "2026-04-01", probationEndDate: null, today: "2026-12-11" }).balance).toBe(24);
+    expect(autoOpeningBalance({ joiningDate: "2026-12-01", probationEndDate: null, today: "2026-12-11", intern: true }).balance).toBe(4);
   });
-  it("someone from an earlier year gets this year's credit so far plus up to 3 carried over", () => {
-    expect(autoOpeningBalance({ joiningDate: "2024-06-01", probationEndDate: null, today: "2026-12-11" }).balance).toBe(21);
+  it("someone from an earlier year gets this year's 24 plus up to 3 carried over", () => {
+    expect(autoOpeningBalance({ joiningDate: "2024-06-01", probationEndDate: null, today: "2026-12-11" }).balance).toBe(27);
   });
 });
 

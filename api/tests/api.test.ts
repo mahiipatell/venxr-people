@@ -140,11 +140,11 @@ describe("US4/US5 GPS attendance", () => {
 });
 
 describe("US7/US8 leave", () => {
-  it("works out the balance: 2 credited each month plus carry-over (Leave Policy)", async () => {
-    // Joined Jan 2025: 3 carried into April 2026, plus 9 months x 2 credited by December = 21
+  it("works out the balance: the year's 24 up front plus carry-over", async () => {
+    // Joined Jan 2025: 3 carried into April 2026, plus the whole year's 24 = 27
     const r = await emp.get("/leave/overview");
     expect(r.body.balance.carriedOver).toBe(3);
-    expect(r.body.balance.available).toBe(21);
+    expect(r.body.balance.available).toBe(27);
   });
 
   it("needs a week's notice for earned leave of 3 or more days, not for shorter", async () => {
@@ -181,7 +181,7 @@ describe("US7/US8 leave", () => {
   it("holds pending days and blocks overlaps", async () => {
     const o = await emp.get("/leave/overview");
     expect(o.body.balance.held).toBe(2);
-    expect(o.body.balance.available).toBe(19);
+    expect(o.body.balance.available).toBe(25);
     const r = await emp.post("/leave", { leaveTypeId: sickId, startDate: "2026-12-18", endDate: "2026-12-18", reason: "Unwell today" });
     expect(r.status).toBe(409);
     expect(r.body.message).toBe("You already have leave on 18 Dec.");
@@ -211,7 +211,7 @@ describe("US7/US8 leave", () => {
     expect(notes.body.items[0].title).toBe("Your earned leave was approved");
     const o = await emp.get("/leave/overview");
     expect(o.body.balance.used).toBe(2);
-    expect(o.body.balance.available).toBe(19);
+    expect(o.body.balance.available).toBe(25);
   });
 });
 

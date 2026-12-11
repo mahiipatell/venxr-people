@@ -433,7 +433,7 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
         ))}
       </div>
       {offline && lastSynced && <p className="s">Saved from {lastSynced}. May be out of date.</p>}
-      {!offline && <p className="s">Earned and sick leave share one balance, credited 2 on the 1st of each month. Every Wednesday is WFH.</p>}
+      {!offline && <p className="s">Earned and sick leave share one balance, 24 days for the year, use them whenever you like. Every Wednesday is WFH.</p>}
     </section>
   );
 }

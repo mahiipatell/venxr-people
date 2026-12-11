@@ -49,9 +49,11 @@ export function workingDates(start: string, end: string, holidays: ReadonlySet<s
 }
 
 /**
- * Days credited in one leave year up to and including the month of `asOf`: credit lands
- * at the start of each month, from the joining month on. A month counts `probationCredit`
- * while its 1st is on or before the probation end date, and for interns every month does.
+ * Days granted for one leave year, all available up front (24 a year: use them however you
+ * like across the year). Counted per month from the joining month to the end of the leave
+ * year, so mid-year joiners get a pro-rata share. A month counts `probationCredit` while its
+ * 1st is on or before the probation end date, and for interns every month does.
+ * `asOf` only matters for a leave year that hasn't started: nothing is granted before it.
  */
 export function creditsForYear(opts: {
   joiningDate: string;
@@ -63,8 +65,8 @@ export function creditsForYear(opts: {
 }): number {
   const s = opts.settings ?? DEFAULT_LEAVE_SETTINGS;
   const { start, end } = leaveYearRange(opts.leaveYear, s.yearStartMonth);
-  const last = opts.asOf < end ? opts.asOf : end;
-  if (opts.joiningDate > last || last < start) return 0;
+  const last = end;
+  if (opts.joiningDate > last || opts.asOf < start || opts.asOf < opts.joiningDate) return 0;
   let month = firstOfMonth(opts.joiningDate > start ? opts.joiningDate : start);
   let total = 0;
   while (month <= last) {
