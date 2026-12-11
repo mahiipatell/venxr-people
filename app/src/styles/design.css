@@ -577,3 +577,14 @@ textarea.in{min-height:96px}
 .track li.done:not(:last-child)::after{background:var(--green)}
 :root[data-theme=dark] .track .dotx{background:#15156b;box-shadow:inset 0 0 0 2px rgba(183,210,255,.25)}
 :root[data-theme=dark] .track li.done .dotx{background:#04ca95}
+
+/* HR admin on phones: cards instead of the wide employee table, and nothing wider than the screen. */
+.mcards{display:none;flex-direction:column;gap:8px}
+@media (max-width:700px){
+  .tw.emp{display:none}
+  .mcards{display:flex}
+  .app,.main{max-width:100vw;overflow-x:clip}
+  .main .r8.wrap > .search{flex:1 1 100%;max-width:none}
+  .main .chipsel{flex:1 1 calc(50% - 4px);min-width:0}
+  .head .t1{font-size:26px;line-height:32px}
+}

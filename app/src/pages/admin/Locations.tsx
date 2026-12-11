@@ -53,6 +53,18 @@ export function Locations() {
     },
   });
 
+  const [confirmDel, setConfirmDel] = useState(false);
+  useEffect(() => setConfirmDel(false), [sel?.id]);
+  const del = useMutation({
+    mutationFn: (l: Loc) => api(`/admin/locations/${l.id}`, { method: "DELETE" }),
+    onSuccess: (_r, l) => {
+      qc.invalidateQueries({ queryKey: ["admin-locations"] });
+      qc.invalidateQueries({ queryKey: ["today"] });
+      setSel(list.find((x) => x.id !== l.id) ? { ...list.find((x) => x.id !== l.id)! } : null);
+      toast({ text: `${l.name} deleted` });
+    },
+  });
+
   return (
     <>
       <Head
@@ -76,7 +88,7 @@ export function Locations() {
               </div>
             ))}
             {list.length === 0 && <p className="p muted">No locations yet. Add your first office.</p>}
-            <p className="hint"><Icon name="info" size="s" />Turn a site off instead of deleting it. Old attendance keeps its location.</p>
+            <p className="hint"><Icon name="info" size="s" />Turn a site off to pause it, or delete it to remove it from this list. Past attendance keeps its place name.</p>
           </div>
           {sel && (
             <section className="panel" style={{ flex: "2 1 420px" }}>
@@ -102,10 +114,23 @@ export function Locations() {
               </div>
               <Field label="Address" htmlFor="la"><input id="la" className="in" value={sel.address} onChange={(e) => setSel({ ...sel, address: e.target.value })} placeholder="Baner Road, Pune" /></Field>
               <p className="s">{sel.lat?.toFixed(6)}, {sel.lng?.toFixed(6)}</p>
-              <ErrorText error={save.error ?? toggle.error} />
-              <div className="r8" style={{ justifyContent: "flex-end" }}>
+              <ErrorText error={save.error ?? toggle.error ?? del.error} />
+              <div className="r8 wrap" style={{ justifyContent: "flex-end" }}>
+                {sel.id && (
+                  confirmDel ? (
+                    <>
+                      <span className="s" style={{ marginRight: "auto" }}>Delete {sel.name}?</span>
+                      <button className="btn sec" style={{ width: "auto" }} onClick={() => setConfirmDel(false)}>Keep</button>
+                      <button className="btn danger" style={{ width: "auto" }} disabled={del.isPending} onClick={() => del.mutate(sel)}>{del.isPending ? <Spinner /> : <Icon name="trash" />}Yes, delete</button>
+                    </>
+                  ) : (
+                    <button className="btn sec" style={{ width: "auto", marginRight: "auto", color: "var(--coral-ink)" }} onClick={() => setConfirmDel(true)}><Icon name="trash" />Delete</button>
+                  )
+                )}
+                {!confirmDel && <>
                 <button className="btn sec" style={{ width: "auto" }} disabled={!dirty} onClick={() => setSel(original ? { ...original } : list[0] ? { ...list[0] } : null)}>Discard</button>
                 <button className="btn" style={{ width: "auto" }} disabled={!dirty || sel.name.trim().length < 2 || save.isPending} onClick={() => save.mutate(sel)}>{save.isPending ? <Spinner white /> : null}Save location</button>
+                </>}
               </div>
             </section>
           )}

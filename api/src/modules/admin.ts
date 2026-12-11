@@ -12,7 +12,7 @@ export const adminRouter = Router();
 const LOCATION_COLUMNS = `id, name, type, address, lat, lng, radius_m AS "radiusM", active`;
 
 adminRouter.get("/locations", async (_req, res) => {
-  res.json({ locations: await query(`SELECT ${LOCATION_COLUMNS} FROM locations ORDER BY active DESC, type, name`) });
+  res.json({ locations: await query(`SELECT ${LOCATION_COLUMNS} FROM locations WHERE deleted_at IS NULL ORDER BY active DESC, type, name`) });
 });
 
 adminRouter.post("/locations", async (req, res) => {
@@ -30,10 +30,9 @@ adminRouter.post("/locations", async (req, res) => {
   res.status(201).json(row);
 });
 
-/** Locations are switched off, never deleted, so past attendance keeps its record. */
 adminRouter.patch("/locations/:id", async (req, res) => {
   const actor = me(req);
-  const before = await one(`SELECT ${LOCATION_COLUMNS} FROM locations WHERE id = $1`, [req.params.id]);
+  const before = await one(`SELECT ${LOCATION_COLUMNS} FROM locations WHERE id = $1 AND deleted_at IS NULL`, [req.params.id]);
   if (!before) throw notFound();
   const input = parse(locationSchema.partial(), req.body);
   const next = { ...before, ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) };
@@ -47,6 +46,34 @@ adminRouter.patch("/locations/:id", async (req, res) => {
   );
   await audit(actor.id, "update", "location", before.id, before, input);
   res.json(row);
+});
+
+/**
+ * Delete a location. One that was never used is removed; one with attendance history is
+ * hidden and switched off, so old records keep their place name. The last active office
+ * can't be deleted, or nobody could check in.
+ */
+adminRouter.delete("/locations/:id", async (req, res) => {
+  const actor = me(req);
+  const before = await one<{ id: string; name: string; type: string; active: boolean }>(
+    `SELECT ${LOCATION_COLUMNS} FROM locations WHERE id = $1 AND deleted_at IS NULL`,
+    [req.params.id],
+  );
+  if (!before) throw notFound();
+  if (before.active && before.type === "office") {
+    const others = await one<{ n: number }>(
+      "SELECT count(*)::int AS n FROM locations WHERE active AND type = 'office' AND deleted_at IS NULL AND id <> $1",
+      [before.id],
+    );
+    if (!others || others.n === 0) {
+      throw badRequest("LAST_OFFICE", "This is the only active office. Add or switch on another office before deleting it.");
+    }
+  }
+  const used = await one("SELECT 1 FROM attendance_sessions WHERE location_id = $1 LIMIT 1", [before.id]);
+  if (used) await pool.query("UPDATE locations SET active = false, deleted_at = now() WHERE id = $1", [before.id]);
+  else await pool.query("DELETE FROM locations WHERE id = $1", [before.id]);
+  await audit(actor.id, "delete", "location", before.id, before, null);
+  res.json({ deleted: true });
 });
 
 adminRouter.patch("/users/:id/role", async (req, res) => {

@@ -170,6 +170,32 @@ describe("HR settings", () => {
     const pune = (locs.locations ?? locs).find((l: { name: string }) => l.name === "Venxr Pune office");
     expect((await sa.patch(`/admin/locations/${pune.id}`, { radiusM: 150 })).status).toBe(200);
   });
+
+  it("deletes locations: unused ones go, used ones are hidden, the last office stays", async () => {
+    const list = async () => ((await sa.get("/admin/locations")).body.locations as { id: string; name: string; active: boolean; type: string }[]);
+    const spare = (await sa.post("/admin/locations", { name: "Old test site", type: "client", address: "", lat: 19, lng: 72.8, radiusM: 100, active: false })).body;
+    expect((await hr.del(`/admin/locations/${spare.id}`)).status).toBe(403);
+    expect((await sa.del(`/admin/locations/${spare.id}`)).status).toBe(200);
+    expect((await list()).some((l) => l.id === spare.id)).toBe(false);
+    expect((await pool.query("SELECT 1 FROM locations WHERE id = $1", [spare.id])).rowCount).toBe(0);
+
+    const offices = (await list()).filter((l) => l.type === "office" && l.active);
+    expect(offices.length).toBe(1);
+    const last = await sa.del(`/admin/locations/${offices[0]!.id}`);
+    expect(last.status).toBe(400);
+    expect(last.body.code).toBe("LAST_OFFICE");
+
+    // A second office makes the first deletable; it had check-ins, so it's hidden, not removed.
+    const second = (await sa.post("/admin/locations", { name: "Venxr Pune office 2", type: "office", address: "", lat: 18.52, lng: 73.85, radiusM: 100, active: true })).body;
+    await pool.query("UPDATE attendance_sessions SET location_id = $1 WHERE id = (SELECT id FROM attendance_sessions LIMIT 1)", [offices[0]!.id]);
+    const used = (await pool.query("SELECT count(*)::int AS n FROM attendance_sessions WHERE location_id = $1", [offices[0]!.id])).rows[0].n;
+    expect((await sa.del(`/admin/locations/${offices[0]!.id}`)).status).toBe(200);
+    expect((await list()).some((l) => l.id === offices[0]!.id)).toBe(false);
+    expect((await pool.query("SELECT 1 FROM locations WHERE id = $1", [offices[0]!.id])).rowCount).toBe(used > 0 ? 1 : 0);
+    // Put things back for any later test.
+    await pool.query("UPDATE locations SET deleted_at = NULL, active = true WHERE id = $1", [offices[0]!.id]);
+    await sa.del(`/admin/locations/${second.id}`);
+  });
 });
 
 describe("CSV import with employee IDs and managers", () => {

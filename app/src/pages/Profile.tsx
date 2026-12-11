@@ -79,8 +79,7 @@ export default function MyProfile() {
         <nav className="list" aria-label="More">
           {me.isHR && <MenuLink to="/admin" icon="sliders" label="HR admin" sub="Employees, onboarding, leave policy" />}
           {(me.isManager || me.isHR) && <MenuLink to="/attendance" icon="clock" label="My attendance" />}
-          <MenuLink to="/people" icon="users" label="People" sub="Find anyone at Venxr" />
-          <MenuLink to="/org" icon="list" label="Org chart" sub="Who reports to whom" />
+          <MenuLink to="/people" icon="users" label="People" sub="Find anyone, see the org chart" />
           <MenuLink to="/badges" icon="star" label="Badges" sub="Recognition from across Venxr" />
           <MenuLink to="/expenses" icon="wallet" label="Expenses" sub="Claim money back, track payment" />
           {me.isFinance && !me.isManager && !me.isHR && <MenuLink to="/approvals" icon="inbox" label="Approvals" sub="Money checks and expenses to pay" />}
@@ -242,7 +241,7 @@ export function People() {
     <>
       <TopBar title="People" back />
       <main className="bd">
-        <Link to="/org" className="act" style={{ minHeight: 56 }}><span className="sq"><Icon name="list" /></span><span className="t3" style={{ flex: 1 }}>Org chart</span><Icon name="next" /></Link>
+        <Link to="/org" className="li" style={{ padding: "8px 16px" }}><span className="ico m"><Icon name="list" /></span><span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}><span className="p b">Org chart</span><span className="s">Who reports to whom</span></span><Icon name="next" /></Link>
         <label className="search" style={{ width: "100%" }}>
           <Icon name="search" />
           <input type="search" placeholder="Search by name, team or role" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search people" />

@@ -109,7 +109,30 @@ export function Employees() {
       ) : list.error ? (
         <ErrorText error={list.error} />
       ) : (
-        <div className="tw">
+        <>
+        {/* Phones: one card per person instead of a wide table. */}
+        <div className="mcards">
+          {rows.map((e) => (
+            <Link key={e.id} to={tab === "offboarding" ? `/admin/offboarding/${e.id}` : `/admin/employees/${e.id}`} className="li" style={{ padding: "12px 16px", alignItems: "flex-start" }}>
+              <Avatar name={e.name} photoUrl={e.photoUrl} />
+              <span className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}>
+                <span className="p b">{e.name}</span>
+                <span className="s" style={{ overflowWrap: "anywhere" }}>{e.employeeCode} · {e.email}</span>
+                <span className="s">
+                  {e.department} · {e.role === "superadmin" ? "Super-admin" : e.role === "hr" ? "HR admin" : e.isManager ? "Manager" : "Employee"}
+                  {" · "}{e.managerName ? `Reports to ${e.managerName}` : e.role === "employee" ? "No manager" : "No manager needed"}
+                </span>
+                <span className="r8 wrap" style={{ marginTop: 4 }}>
+                  {tab === "offboarding" ? <Status tone="wait">Offboarding</Status> : <Status tone={ONBOARDING[e.onboardingStatus]![0]}>{ONBOARDING[e.onboardingStatus]![1]}</Status>}
+                  <span className="s">{tab === "active" ? "Joined" : "Last day"} {longYearDate(tab === "active" ? e.joiningDate : e.offboardingOn ?? e.lastWorkingDay)}</span>
+                </span>
+              </span>
+              <Icon name="next" />
+            </Link>
+          ))}
+          {rows.length === 0 && <p className="p muted" style={{ textAlign: "center", padding: 24 }}>No one matches these filters.</p>}
+        </div>
+        <div className="tw emp">
           <table className="t">
             <thead>
               <tr><th>Name</th><th>Department</th><th>Role</th><th>Manager</th><th>{tab === "active" ? "Joined" : "Last day"}</th><th>Onboarding</th><th><span className="sr">Action</span></th></tr>
@@ -137,6 +160,7 @@ export function Employees() {
             </tbody>
           </table>
         </div>
+        </>
       )}
       <div className="r8 sp">
         <p className="s">Showing {rows.length}{list.hasNextPage ? "+" : ""}</p>

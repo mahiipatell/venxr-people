@@ -50,6 +50,7 @@ export async function login(email: string) {
     get: (url: string) => request(app).get(url).set(auth),
     post: (url: string, body: object = {}) => request(app).post(url).set(auth).send(body),
     patch: (url: string, body: object = {}) => request(app).patch(url).set(auth).send(body),
+    del: (url: string) => request(app).delete(url).set(auth),
     upload: (url: string, field: string, content: Buffer | string, filename: string, contentType: string) =>
       request(app).post(url).set(auth).attach(field, Buffer.from(content), { filename, contentType }),
   };
