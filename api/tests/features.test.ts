@@ -468,3 +468,42 @@ describe("Office hours come from the database", () => {
     await pool.query("UPDATE work_settings SET shift_start = '10:00', shift_end = '19:00'");
   });
 });
+
+describe("New employee leave: worked out from the joining date, manual only lower", () => {
+  const person = (email: string, joiningDate: string, extra: object = {}) => ({
+    name: "New Joiner", email, designation: "Analyst", department: "Media", joiningDate,
+    employmentType: "full_time", role: "employee", ...extra,
+  });
+
+  it("previews 4 days for a February joiner, 8 for December, and women's health WFH by gender", async () => {
+    const feb = (await hr.get("/hr/leave-preview?joiningDate=2027-02-01&gender=female")).body;
+    expect(feb).toMatchObject({ leave: 4, months: 2, perYear: 24, wfhPerMonth: 2, womensHealthPerMonth: 2 });
+    const dec = (await hr.get("/hr/leave-preview?joiningDate=2026-12-10&gender=male")).body;
+    expect(dec).toMatchObject({ leave: 8, womensHealthPerMonth: 0 });
+  });
+
+  it("refuses a manual balance above the worked-out one and saves a lower one", async () => {
+    const high = await hr.post("/hr/employees", person("feb.high@venxr.tech", "2027-02-01", { leaveBalanceToday: 5 }));
+    expect(high.status).toBe(400);
+    expect(high.body.code).toBe("BALANCE_TOO_HIGH");
+    expect(high.body.details.fields.leaveBalanceToday).toMatch(/4 days/);
+
+    const low = await hr.post("/hr/employees", person("feb.low@venxr.tech", "2027-02-01", { leaveBalanceToday: 3 }));
+    expect(low.status).toBe(201);
+    const { rows } = await pool.query("SELECT sum(delta)::float AS delta FROM leave_adjustments a JOIN users u ON u.id = a.user_id WHERE u.email = 'feb.low@venxr.tech'");
+    expect(rows[0].delta).toBe(-1);
+
+    const auto = await hr.post("/hr/employees", person("feb.auto@venxr.tech", "2027-02-01"));
+    expect(auto.status).toBe(201);
+    const { rows: none } = await pool.query("SELECT 1 FROM leave_adjustments a JOIN users u ON u.id = a.user_id WHERE u.email = 'feb.auto@venxr.tech'");
+    expect(none).toHaveLength(0);
+  });
+
+  it("applies the same cap to CSV uploads", async () => {
+    const csv = "full_name,work_email,designation,department,date_of_joining,leave_balance_today\n" +
+      "Too Many,too.many@venxr.tech,Analyst,Media,2027-02-01,6\n";
+    const r = await hr.upload("/hr/employees/import?dryRun=1", "file", csv, "c.csv", "text/csv");
+    expect(r.body.errors[0]).toMatchObject({ column: "leave_balance_today" });
+    expect(r.body.errors[0].fix).toMatch(/4 or less/);
+  });
+});

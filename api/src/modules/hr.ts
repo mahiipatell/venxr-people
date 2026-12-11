@@ -4,6 +4,9 @@
 import { Router } from "express";
 import multer from "multer";
 import {
+  WFH_PER_MONTH,
+  WH_WFH_PER_MONTH,
+  autoOpeningBalance,
   balanceAdjustSchema,
   correctionDecisionSchema,
   employeeCreateSchema,
@@ -117,11 +120,43 @@ hrRouter.get("/employees/:id", async (req, res) => {
   res.json({ ...profile, balance, adjustments });
 });
 
+/** What a new person gets: leave worked out from the joining date, WFH days by gender. */
+hrRouter.get("/leave-preview", async (req, res) => {
+  const joiningDate = String(req.query.joiningDate ?? "");
+  const probation = String(req.query.probationEndDate ?? "");
+  const gender = String(req.query.gender ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) throw badRequest("JOINING_DATE", "Pick a joining date.");
+  const settings = await leaveSettings();
+  const auto = autoOpeningBalance({
+    joiningDate,
+    probationEndDate: /^\d{4}-\d{2}-\d{2}$/.test(probation) ? probation : null,
+    today: todayIST(),
+    settings,
+  });
+  res.json({
+    leave: auto.balance,
+    credited: auto.credited,
+    carriedOver: auto.carriedOver,
+    months: auto.months,
+    perYear: settings.monthlyCredit * 12,
+    wfhPerMonth: WFH_PER_MONTH,
+    womensHealthPerMonth: gender === "female" ? WH_WFH_PER_MONTH : 0,
+  });
+});
+
 hrRouter.post("/employees", async (req, res) => {
   const actor = me(req);
   const input = parse(employeeCreateSchema, req.body);
   if (input.role !== "employee" && actor.role !== "superadmin") throw forbidden("Only a super-admin can add HR admins.");
   if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use an email ending ${allowedDomainsText()}.`);
+  if (input.leaveBalanceToday !== undefined) {
+    const auto = autoOpeningBalance({ joiningDate: input.joiningDate, probationEndDate: input.probationEndDate || null, today: todayIST(), settings: await leaveSettings() }).balance;
+    if (input.leaveBalanceToday > auto) {
+      throw badRequest("BALANCE_TOO_HIGH", `The app works out ${auto} days from the joining date. A manual balance can't be more than that.`, {
+        fields: { leaveBalanceToday: `Can't be more than ${auto} days.` },
+      });
+    }
+  }
   const created = await tx(async (client) => {
     const exists = await one("SELECT 1 FROM users WHERE email = $1", [input.email], client);
     if (exists) throw conflict("EMAIL_TAKEN", "Someone with this email already exists.");

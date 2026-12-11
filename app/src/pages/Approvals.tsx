@@ -158,13 +158,14 @@ export default function Approvals() {
                 </div>
                 <div className="col" style={{ gap: 0 }}>
                   <p className="p b r8">
-                    <Icon name={item.kind === "leave" ? "cal" : item.kind === "on_duty" ? "briefcase" : "home"} size="s" />
+                    <Icon name={item.kind === "leave" ? "cal" : item.kind === "on_duty" ? "briefcase" : item.womensHealth ? "heart" : "home"} size="s" />
                     {item.kind === "leave" ? `${item.typeName} leave · ${item.half !== "none" ? "half day" : days(item.days)}` : `${item.label} · ${days(item.dates.length)}`}
                   </p>
                   <p className="s">{item.kind === "leave" ? dayRange(item.startDate, item.endDate) : dayList(item.dates)}</p>
                   {item.kind === "leave" && <p className="s">Balance {item.balance} left · {Math.round((item.balance - item.days) * 10) / 10} after this</p>}
                 </div>
                 {item.reason && <blockquote className="quote">“{item.reason}”</blockquote>}
+                {item.reasonHidden && <p className="s r8"><Icon name="shield" size="s" />The reason stays private.</p>}
                 {item.documentUrl && <a className="lnk" href={fileUrl(item.documentUrl)!} target="_blank" rel="noreferrer"><Icon name="file" size="s" /> Medical certificate</a>}
                 {item.documentNeeded && (
                   <p className={item.documentOverdue ? "errt" : "hint"}>

@@ -187,6 +187,7 @@ interface Form {
   isManager: boolean;
   employeeCode: string;
   leaveBalanceToday: string;
+  manualBalance: boolean;
 }
 
 const NEW_DEPT = "__new__";
@@ -248,7 +249,24 @@ export function AddEmployee() {
   const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers") });
   const depts = useQuery({ queryKey: ["hr-employees", "depts"], queryFn: () => api<{ departments: string[] }>("/hr/employees?status=active") });
   const today = todayIST();
-  const [f, setF] = useState<Form>({ name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: today, employmentType: "full_time", role: "employee", probationEndDate: addDays(today, 90), gender: "", isFinance: false, isManager: false, employeeCode: "", leaveBalanceToday: "" });
+  const [f, setF] = useState<Form>({ name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: today, employmentType: "full_time", role: "employee", probationEndDate: "", gender: "", isFinance: false, isManager: false, employeeCode: "", leaveBalanceToday: "", manualBalance: false });
+  const preview = useQuery({
+    queryKey: ["leave-preview", f.joiningDate, f.probationEndDate, f.gender],
+    queryFn: () => api<LeavePreviewData>(`/hr/leave-preview?joiningDate=${f.joiningDate}&probationEndDate=${f.probationEndDate}&gender=${f.gender}`),
+    enabled: /^\d{4}-\d{2}-\d{2}$/.test(f.joiningDate),
+    placeholderData: (prev) => prev,
+  });
+  const auto = preview.data?.leave ?? null;
+  const manualValue = f.leaveBalanceToday === "" ? null : Number(f.leaveBalanceToday);
+  const manualProblem = !f.manualBalance
+    ? null
+    : manualValue === null || Number.isNaN(manualValue)
+      ? "Enter the balance, or untick the box"
+      : !Number.isInteger(manualValue * 2)
+        ? "Use whole or half days"
+        : auto !== null && manualValue > auto
+          ? `Can't be more than ${auto} days`
+          : null;
   const up = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const save = useMutation({
@@ -257,7 +275,8 @@ export function AddEmployee() {
         body: {
           ...f,
           probationEndDate: f.probationEndDate || "",
-          leaveBalanceToday: f.leaveBalanceToday === "" ? undefined : Number(f.leaveBalanceToday),
+          manualBalance: undefined,
+          leaveBalanceToday: f.manualBalance && f.leaveBalanceToday !== "" ? Number(f.leaveBalanceToday) : undefined,
         },
       }),
     onSuccess: (r) => {
@@ -304,7 +323,6 @@ export function AddEmployee() {
               {GENDERS.map((g) => <option key={g} value={g}>{GENDER_LABELS[g]}</option>)}
             </select>
           </Field>
-          <Field label="Leave balance today" htmlFor="lb" hint="Optional. From your current sheet; whole or half days." error={fieldErr("leaveBalanceToday")}><input id="lb" className="in" inputMode="decimal" value={f.leaveBalanceToday} onChange={(e) => up("leaveBalanceToday", e.target.value.replace(/[^0-9.]/g, ""))} placeholder="Leave empty to start from joining" /></Field>
           <Field label="Admin access" required htmlFor="r" hint="Most people are Employees. Managers: tick “Add as a manager” below.">
             <select id="r" className="in" value={f.role} onChange={(e) => up("role", e.target.value as Form["role"])} disabled={!me.isSuperadmin}>
               <option value="employee">Employee</option>
@@ -313,17 +331,74 @@ export function AddEmployee() {
             </select>
           </Field>
         </div>
+        <LeavePreview
+          data={preview.data}
+          loading={preview.isFetching && !preview.data}
+          gender={f.gender}
+          manual={f.manualBalance}
+          onManual={(v) => setF((x) => ({ ...x, manualBalance: v, leaveBalanceToday: v ? x.leaveBalanceToday : "" }))}
+          value={f.leaveBalanceToday}
+          onValue={(v) => up("leaveBalanceToday", v)}
+          error={manualProblem ?? fieldErr("leaveBalanceToday")}
+        />
         <ManagerCheckbox checked={f.isManager} onChange={(v) => up("isManager", v)} />
         <FinanceCheckbox checked={f.isFinance} onChange={(v) => up("isFinance", v)} />
         <Banner tone="info" icon="mail"><p className="p">We'll email an invite to {f.email || "their work email"}. They sign in with a code and finish their profile in 3 steps.</p></Banner>
-        {err && !fieldErr("email") && !fieldErr("managerEmail") && !fieldErr("employeeCode") && <ErrorText error={err} />}
+        {err && !fieldErr("email") && !fieldErr("managerEmail") && !fieldErr("employeeCode") && !fieldErr("leaveBalanceToday") && <ErrorText error={err} />}
         <div className="r8" style={{ justifyContent: "flex-end" }}>
           {missing > 0 && <p className="errt" style={{ marginRight: "auto" }}><Icon name="warn" size="s" />Fill {missing} required {missing === 1 ? "field" : "fields"} to continue</p>}
           <Link to="/admin/employees" className="btn sec" style={{ width: "auto" }}>Cancel</Link>
-          <button className="btn" style={{ width: "auto" }} disabled={missing > 0 || save.isPending}>{save.isPending ? <Spinner white /> : <Icon name="mail" />}Add and send invite</button>
+          <button className="btn" style={{ width: "auto" }} disabled={missing > 0 || Boolean(manualProblem) || save.isPending}>{save.isPending ? <Spinner white /> : <Icon name="mail" />}Add and send invite</button>
         </div>
       </form>
     </>
+  );
+}
+
+interface LeavePreviewData { leave: number; credited: number; carriedOver: number; months: number; perYear: number; wfhPerMonth: number; womensHealthPerMonth: number }
+
+/** What the new person gets, worked out from the joining date and gender, with an optional lower manual balance. */
+function LeavePreview({ data, loading, gender, manual, onManual, value, onValue, error }: {
+  data: LeavePreviewData | undefined; loading: boolean; gender: string; manual: boolean; onManual: (v: boolean) => void;
+  value: string; onValue: (v: string) => void; error?: string | null;
+}) {
+  return (
+    <section className="card lvprev" aria-label="Leave and WFH for this person">
+      <p className="t3 b">Leave and WFH</p>
+      {loading || !data ? (
+        <p className="s">Pick a joining date to see their balance.</p>
+      ) : (
+        <div className="lvgrid">
+          <div>
+            <p className="s">Leave balance (sick + casual)</p>
+            <p className="t2">{data.leave} {data.leave === 1 ? "day" : "days"}</p>
+            <p className="s">
+              {data.months >= 12 ? `${data.perYear} a year` : `${data.credited} for the ${data.months} ${data.months === 1 ? "month" : "months"} left to 31 March`}
+              {data.carriedOver > 0 ? ` + up to ${data.carriedOver} carried over` : ""}
+            </p>
+          </div>
+          <div>
+            <p className="s">WFH</p>
+            <p className="t2">{data.wfhPerMonth} a month</p>
+            <p className="s">Same for everyone</p>
+          </div>
+          <div>
+            <p className="s">Women's health WFH</p>
+            <p className="t2">{gender === "female" ? `${data.womensHealthPerMonth} a month` : gender === "" ? "If female: 2 a month" : "Not applicable"}</p>
+            <p className="s">{gender === "male" || gender === "non_binary" ? "Only for women" : "Unused days don't carry over"}</p>
+          </div>
+        </div>
+      )}
+      <label className="r8" style={{ cursor: "pointer", alignItems: "flex-start" }}>
+        <input type="checkbox" checked={manual} onChange={(e) => onManual(e.target.checked)} style={{ marginTop: 4 }} />
+        <span className="p"><span className="b">Set leave balance manually.</span> Only if they have fewer days left than this, e.g. from your current sheet.</span>
+      </label>
+      {manual && (
+        <Field label="Leave balance" required htmlFor="lb" error={error ?? undefined} hint={data ? `Up to ${data.leave} days; whole or half days.` : undefined}>
+          <input id="lb" className={cx("in", error && "err")} inputMode="decimal" value={value} onChange={(e) => onValue(e.target.value.replace(/[^0-9.]/g, ""))} placeholder={data ? `Less than ${data.leave}` : "e.g. 3.5"} autoFocus style={{ maxWidth: 240 }} />
+        </Field>
+      )}
+    </section>
   );
 }
 

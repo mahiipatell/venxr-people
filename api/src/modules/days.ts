@@ -1,7 +1,8 @@
 // Single-day requests: regular WFH, women's health WFH and On duty.
 //
-// Women's health WFH is private by design: it's approved automatically (no manager
-// step), and anyone other than the employee and HR only ever sees it as plain "WFH".
+// Women's health WFH goes to the manager like any WFH day. A female approver sees it as
+// "WFH · Women's health" with the reason; anyone else sees "WFH for women's health" and
+// no reason. The rest of the team only ever sees plain "WFH".
 import crypto from "node:crypto";
 import { Router } from "express";
 import {
@@ -23,7 +24,14 @@ import { resolveApprover } from "../services/leave";
 
 export const daysRouter = Router();
 
-export const DAY_LABEL: Record<DayKind, string> = { wfh: "WFH", wh_wfh: "WFH", on_duty: "On duty" };
+export const DAY_LABEL: Record<DayKind, string> = { wfh: "WFH", wh_wfh: "WFH for women's health", on_duty: "On duty" };
+
+/** How a women's health day reads to someone deciding it: the reason only for a female approver. */
+export function whView(viewerGender: string | null | undefined, reason: string) {
+  return viewerGender === "female"
+    ? { label: "WFH · Women's health", reason, reasonHidden: false }
+    : { label: "WFH for women's health", reason: "", reasonHidden: true };
+}
 
 /** What someone other than the employee or HR may see of a day request. */
 export function publicKind(kind: DayKind): "wfh" | "on_duty" {
@@ -97,27 +105,19 @@ daysRouter.post("/", async (req, res) => {
     }
 
     const groupId = crypto.randomUUID();
-    const auto = input.kind === "wh_wfh";
-    const approverId = auto ? null : await resolveApprover(user.id, client);
+    const approverId = await resolveApprover(user.id, client);
     await client.query(
-      `INSERT INTO day_requests (group_id, user_id, kind, date, reason, status, approver_id, decided_at)
-       SELECT $1, $2, $3, d, $4, $5, $6, $7 FROM unnest($8::date[]) d`,
-      [groupId, user.id, input.kind, input.reason, auto ? "approved" : "pending", approverId, auto ? now() : null, dates],
+      `INSERT INTO day_requests (group_id, user_id, kind, date, reason, status, approver_id)
+       SELECT $1, $2, $3, d, $4, 'pending', $5 FROM unnest($6::date[]) d`,
+      [groupId, user.id, input.kind, input.reason, approverId, dates],
     );
 
+    // The note never carries the reason; a women's health day says only that.
     const when = dates.map(shortDate).join(", ");
-    if (auto) {
-      // The manager gets the same neutral note as for any WFH day, with no reason.
-      const manager = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [user.id], client);
-      if (manager?.managerId) {
-        await notify(manager.managerId, `${user.name} is working from home`, when, "/team", client);
-      }
-    } else {
-      const title = `${user.name} asked for ${DAY_LABEL[input.kind]}`;
-      if (approverId) await notify(approverId, title, when, "/approvals", client);
-      else await notifyHR(title, when, "/approvals", client);
-    }
-    return { groupId, status: auto ? "approved" : "pending", dates };
+    const title = `${user.name} asked for ${DAY_LABEL[input.kind]}`;
+    if (approverId) await notify(approverId, title, when, "/approvals", client);
+    else await notifyHR(title, when, "/approvals", client);
+    return { groupId, status: "pending", dates };
   });
   res.status(201).json(result);
 });

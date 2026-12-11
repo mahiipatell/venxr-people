@@ -615,3 +615,7 @@ textarea.in{min-height:96px}
 .login-stage{position:fixed;inset:0 0 auto 0;height:var(--login-h,100dvh);overflow:clip;background:var(--arctic)}
 .ph.login{height:var(--login-h,100dvh);min-height:0;transform:translate3d(0,var(--lift,0px),0);transition:transform .34s cubic-bezier(.22,.9,.3,1);will-change:transform}
 @media (prefers-reduced-motion:reduce){.ph.login{transition:none}}
+.lvprev{gap:12px;padding:16px;box-shadow:none;border:1px solid var(--lavender)}
+.lvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.lvgrid .t2{margin:2px 0}
+@media (max-width:700px){.lvgrid{grid-template-columns:1fr;gap:8px}}

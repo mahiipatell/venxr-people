@@ -64,7 +64,7 @@ export default function RequestWfh() {
   const needsReason = kind !== "wh_wfh";
   const overLimit = left !== null && picked.length > left;
   const blocker = picked.length === 0 ? null : overLimit ? `You have ${left} left this month` : needsReason && reason.trim().length < 3 ? "Add a reason to continue" : null;
-  const button = kind === "wh_wfh" ? `Confirm · ${daysText(picked.length)}` : `Send to ${me.managerName?.split(" ")[0] ?? "HR"} · ${daysText(picked.length)}`;
+  const button = `Send to ${me.managerName?.split(" ")[0] ?? "HR"} · ${daysText(picked.length)}`;
 
   return (
     <>
@@ -79,7 +79,7 @@ export default function RequestWfh() {
         </div>
         {kind === "wh_wfh" && (
           <Banner tone="info" icon="shield">
-            <p className="p">Approved at once, no manager step. Your manager and team only see <span className="b">WFH</span>. Only you and HR see that it's a women's health day.</p>
+            <p className="p">2 days a month; unused days don't carry over. It goes to your manager for approval. A female manager sees your reason; anyone else sees only <span className="b">WFH for women's health</span>. Your team sees plain <span className="b">WFH</span>.</p>
           </Banner>
         )}
         {kind === "on_duty" && <p className="p muted">For travel or client meetings away from any office. Check in from anywhere on these days.</p>}
@@ -134,11 +134,9 @@ export default function RequestWfh() {
           </div>
         )}
 
-        {needsReason && (
-          <Field label="Reason" required htmlFor="why">
-            <input id="why" className="in" maxLength={500} placeholder={kind === "wfh" ? "Plumber visit at home" : "Client meeting in Mumbai"} value={reason} onChange={(e) => setReason(e.target.value)} />
-          </Field>
-        )}
+        <Field label={needsReason ? "Reason" : "Reason (optional)"} required={needsReason} htmlFor="why" hint={needsReason ? undefined : "Only a female manager or HR approver sees this."}>
+          <input id="why" className="in" maxLength={500} placeholder={kind === "wfh" ? "Plumber visit at home" : kind === "wh_wfh" ? "Optional" : "Client meeting in Mumbai"} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
         {submit.error && <Banner tone="bad" icon="warn" role="alert"><p className="p">{submit.error.message}</p></Banner>}
       </main>
       <footer className="foot">

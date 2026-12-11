@@ -397,8 +397,8 @@ export function LeavePolicy() {
           <div className="grid2">
             <section className="panel">
               <div className="r8 sp"><h2 className="t2">Balance rules</h2>{!settings && <button className="ib" style={{ color: "var(--navy)" }} aria-label="Edit balance rules" onClick={() => setSettings({ ...q.data.settings })}><Icon name="edit" /></button>}</div>
-              <p className="s" style={{ fontSize: 14 }}>Casual and sick share one balance. The leave year runs April to March.</p>
-              {([["monthlyCredit", "Days added each month"], ["probationCredit", "Days a month on probation"], ["carryOverMax", "Most days carried into April"]] as const).map(([k, l]) => (
+              <p className="s" style={{ fontSize: 14 }}>Casual and sick share one balance of {Number(q.data.settings.monthlyCredit) * 12} days a year, given upfront on 1 April. People who join mid-year get {q.data.settings.monthlyCredit} for each month left, counting the joining month.</p>
+              {([["monthlyCredit", "Days per month of the year (2 = 24 a year)"], ["probationCredit", "Days per month on probation"], ["carryOverMax", "Most days carried into April"]] as const).map(([k, l]) => (
                 <div key={k} className="r8 sp" style={{ borderTop: "1px solid var(--lavender)", paddingTop: 8 }}>
                   <span className="p">{l}</span>
                   {settings ? <input className="in" style={{ width: 88, minHeight: 40 }} inputMode="decimal" aria-label={l} value={settings[k]} onChange={(e) => setSettings({ ...settings, [k]: e.target.value })} /> : <span className="p b">{q.data.settings[k]}</span>}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balanceForYear, countLeaveDays, creditsForYear } from "./leave";
+import { autoOpeningBalance, balanceForYear, countLeaveDays, creditsForYear } from "./leave";
 import { distanceMeters } from "./geo";
 import { istDateTime, leaveYearOf, toISTDate } from "./dates";
 
@@ -27,11 +27,13 @@ describe("creditsForYear", () => {
       creditsForYear({ joiningDate: "2026-05-20", probationEndDate: null, leaveYear: 2026, asOf: "2027-03-31" }),
     ).toBe(22);
   });
-  it("credits month by month up to today", () => {
-    // April to December = 9 months x 2
+  it("gives the whole year's 24 days upfront", () => {
     expect(
-      creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10" }),
-    ).toBe(18);
+      creditsForYear({ joiningDate: "2020-01-01", probationEndDate: null, leaveYear: 2026, asOf: "2026-04-01" }),
+    ).toBe(24);
+  });
+  it("joining in February gives February + March = 4 days (HR's example)", () => {
+    expect(creditsForYear({ joiningDate: "2027-02-10", probationEndDate: null, leaveYear: 2026, asOf: "2027-02-10" })).toBe(4);
   });
   it("credits 1 a month during probation, then 2", () => {
     // Joined 1 Oct, probation ends 31 Dec: Oct, Nov, Dec at 1; Jan, Feb, Mar at 2
@@ -39,15 +41,15 @@ describe("creditsForYear", () => {
       creditsForYear({ joiningDate: "2026-10-01", probationEndDate: "2026-12-31", leaveYear: 2026, asOf: "2027-03-31" }),
     ).toBe(9);
   });
-  it("gives 0 before the joining date", () => {
+  it("gives 0 for a year that ends before they join", () => {
     expect(
-      creditsForYear({ joiningDate: "2027-01-15", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10" }),
+      creditsForYear({ joiningDate: "2027-05-15", probationEndDate: null, leaveYear: 2026, asOf: "2026-12-10" }),
     ).toBe(0);
   });
 });
 
 describe("balanceForYear", () => {
-  it("carries at most 3 days into April (HR's example: 3 + 2 = 5)", () => {
+  it("carries at most 3 days into April (3 + 24 = 27)", () => {
     const r = balanceForYear({
       joiningDate: "2025-04-01",
       probationEndDate: null,
@@ -56,7 +58,7 @@ describe("balanceForYear", () => {
       activity: new Map([[2025, { used: 10, adjustments: 0 }]]),
     });
     expect(r.carriedOver).toBe(3);
-    expect(r.balance).toBe(5);
+    expect(r.balance).toBe(27);
   });
   it("subtracts approved leave and adds HR adjustments", () => {
     const r = balanceForYear({
@@ -66,7 +68,18 @@ describe("balanceForYear", () => {
       asOf: "2026-12-10",
       activity: new Map([[2026, { used: 8, adjustments: -1.5 }]]),
     });
-    expect(r.balance).toBe(18 - 8 - 1.5);
+    expect(r.balance).toBe(24 - 8 - 1.5);
+  });
+});
+
+describe("autoOpeningBalance", () => {
+  it("a new joiner in February gets 4, a December joiner 8, an April joiner 24", () => {
+    expect(autoOpeningBalance({ joiningDate: "2027-02-01", probationEndDate: null, today: "2027-02-01" }).balance).toBe(4);
+    expect(autoOpeningBalance({ joiningDate: "2026-12-11", probationEndDate: null, today: "2026-12-11" })).toMatchObject({ balance: 8, months: 4 });
+    expect(autoOpeningBalance({ joiningDate: "2026-04-01", probationEndDate: null, today: "2026-12-11" }).balance).toBe(24);
+  });
+  it("someone from an earlier year gets this year's 24 plus up to 3 carried over", () => {
+    expect(autoOpeningBalance({ joiningDate: "2024-06-01", probationEndDate: null, today: "2026-12-11" }).balance).toBe(27);
   });
 });
 

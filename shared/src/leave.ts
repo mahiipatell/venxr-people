@@ -2,8 +2,10 @@
 // API (which decides) and the app (which previews), so both always agree.
 //
 // - Leave year: 1 April to 31 March.
-// - One shared casual/sick balance, credited monthly: 2 days a month, 1 during probation.
-// - Credit starts from the joining month. Unused days keep adding up.
+// - One shared casual/sick balance of 24 days a year, given upfront at the start of the
+//   leave year (2 for each month of the year, 1 for a month still on probation).
+// - Someone who joins mid-year gets the months left, counting the joining month:
+//   joining in February gives February + March = 4 days.
 // - On 1 April, at most 3 unused days carry into the new year.
 // - Saturdays, Sundays and public holidays are not counted.
 
@@ -47,29 +49,49 @@ export function workingDates(start: string, end: string, holidays: ReadonlySet<s
 }
 
 /**
- * Days credited in one leave year up to and including `asOf`.
- * Each month from the joining month (or the year start) is credited on its 1st:
- * `probationCredit` while that 1st is on or before the probation end date, else `monthlyCredit`.
+ * Days credited for one leave year. The whole year is given upfront: each month from the
+ * joining month (or the year start) to the year end counts `monthlyCredit`, or
+ * `probationCredit` while that month's 1st is on or before the probation end date.
+ * `asOf` is kept for callers but no longer limits the credit.
  */
 export function creditsForYear(opts: {
   joiningDate: string;
   probationEndDate: string | null;
   leaveYear: number;
-  asOf: string;
+  asOf?: string;
   settings?: LeaveSettings;
 }): number {
   const s = opts.settings ?? DEFAULT_LEAVE_SETTINGS;
   const { start, end } = leaveYearRange(opts.leaveYear, s.yearStartMonth);
-  const last = opts.asOf < end ? opts.asOf : end;
-  if (last < start || opts.joiningDate > last) return 0;
+  if (opts.joiningDate > end) return 0;
   let month = firstOfMonth(opts.joiningDate > start ? opts.joiningDate : start);
   let total = 0;
-  while (month <= last) {
+  while (month <= end) {
     const onProbation = opts.probationEndDate !== null && month <= opts.probationEndDate;
     total += onProbation ? s.probationCredit : s.monthlyCredit;
     month = addMonths(month, 1);
   }
   return total;
+}
+
+/**
+ * The balance the app works out by itself for someone with no leave history yet:
+ * this year's upfront credit plus, for people who joined in an earlier year, the most
+ * that can carry over. HR may set a lower opening balance, never a higher one.
+ */
+export function autoOpeningBalance(opts: {
+  joiningDate: string;
+  probationEndDate: string | null;
+  today: string;
+  settings?: LeaveSettings;
+}): { leaveYear: number; balance: number; credited: number; carriedOver: number; months: number } {
+  const s = opts.settings ?? DEFAULT_LEAVE_SETTINGS;
+  const leaveYear = leaveYearOfJoining(opts.today > opts.joiningDate ? opts.today : opts.joiningDate, s.yearStartMonth);
+  const b = balanceForYear({ joiningDate: opts.joiningDate, probationEndDate: opts.probationEndDate, leaveYear, asOf: opts.today, activity: new Map(), settings: s });
+  const { start, end } = leaveYearRange(leaveYear, s.yearStartMonth);
+  let months = 0;
+  for (let m = firstOfMonth(opts.joiningDate > start ? opts.joiningDate : start); m <= end; m = addMonths(m, 1)) months++;
+  return { leaveYear, balance: b.balance, credited: b.credited, carriedOver: b.carriedOver, months };
 }
 
 export interface YearActivity {

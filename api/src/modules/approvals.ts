@@ -12,7 +12,7 @@ import { notify } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
 import { isHR, me, topOfOrg, type AuthUser } from "../middleware/auth";
 import { balanceFor } from "../services/leave";
-import { DAY_LABEL } from "./days";
+import { DAY_LABEL, whView } from "./days";
 
 export const approvalsRouter = Router();
 
@@ -57,7 +57,10 @@ approvalsRouter.get("/", async (req, res) => {
   const dayItems = days.map(({ photoId, ...d }) => ({
     ...d,
     kind: d.kind === "on_duty" ? "on_duty" : "wfh",
+    womensHealth: d.kind === "wh_wfh",
     label: DAY_LABEL[d.kind as keyof typeof DAY_LABEL],
+    reasonHidden: false,
+    ...(d.kind === "wh_wfh" && d.userId !== user.id ? whView(user.gender, d.reason) : {}),
     photoUrl: photoId ? signFileLink(photoId) : null,
   }));
   const items = [...leaveItems, ...dayItems].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
@@ -190,7 +193,6 @@ async function decideDay(user: AuthUser, groupId: string, status: "approved" | "
       return;
     }
     const first = rows[0];
-    if (first.kind === "wh_wfh") throw badRequest("AUTO", "This request doesn't need approval.");
     await assertMayDecide(user, first.userId, first.approverId);
     await client.query(
       `UPDATE day_requests SET status = $2, decided_by = $3, decided_at = now(), comment = $4
@@ -206,7 +208,7 @@ async function decideDay(user: AuthUser, groupId: string, status: "approved" | "
       "/requests",
       client,
     );
-    if (status === "approved" && first.kind === "wfh") {
+    if (status === "approved" && (first.kind === "wfh" || first.kind === "wh_wfh")) {
       // Same neutral note a manager gets for every WFH day (see women's health days).
       const manager = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [first.userId], client);
       if (manager?.managerId && manager.managerId !== user.id) {

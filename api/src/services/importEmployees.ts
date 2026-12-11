@@ -5,9 +5,10 @@
 // Bad rows are reported with their row number and reason; good rows still import.
 import { parse as parseCsv } from "csv-parse";
 import { Readable } from "node:stream";
-import { employeeCreateSchema, type Role } from "@venxr/shared";
+import { autoOpeningBalance, employeeCreateSchema, type Role } from "@venxr/shared";
 import { one, pool, query, tx } from "../db/pool";
-import { balanceFor } from "./leave";
+import { balanceFor, leaveSettings } from "./leave";
+import { todayIST } from "../lib/clock";
 import { audit } from "../lib/audit";
 import { allowedDomainsText, isAllowedEmail } from "../lib/domains";
 
@@ -109,6 +110,8 @@ export async function importEmployees(
   for await (const record of parser) rows.push(record);
 
   const errors: ImportError[] = [];
+  const settings = await leaveSettings();
+  const today = todayIST();
   const fail = (row: number, raw: { email?: string; name?: string }, column: string, reason: string, fix: string) =>
     errors.push({ row, email: (raw.email ?? "").toLowerCase(), name: (raw.name ?? "").trim() || "(blank)", column, reason, fix });
   const COLUMN_NAMES: Record<string, string> = {
@@ -152,6 +155,13 @@ export async function importEmployees(
     if (!options.anyDomain && !isAllowedEmail(parsed.data.email)) {
       fail(rowNumber, raw, "work_email", `${parsed.data.email} is not an allowed address`, `Use a ${allowedDomainsText()} email`);
       return;
+    }
+    if (parsed.data.leaveBalanceToday !== undefined) {
+      const auto = autoOpeningBalance({ joiningDate: parsed.data.joiningDate, probationEndDate: parsed.data.probationEndDate || null, today, settings }).balance;
+      if (parsed.data.leaveBalanceToday > auto) {
+        fail(rowNumber, raw, "leave_balance_today", `${parsed.data.leaveBalanceToday} is more than the ${auto} days the app works out from the joining date`, `Use ${auto} or less, or leave it blank`);
+        return;
+      }
     }
     if (good.has(parsed.data.email)) {
       fail(rowNumber, raw, "work_email", `Duplicate email; already on row ${good.get(parsed.data.email)!.row}`, "Remove one of the two rows");
