@@ -278,16 +278,31 @@ describe("Notifications: tap one, or mark all", () => {
 });
 
 describe("Live tracking while the app is open", () => {
-  it("checks out on leaving the office area and back in on return", async () => {
+  it("pauses on leaving the office area, resumes on return, and doesn't count paused time", async () => {
     at("2026-12-24T05:00:00Z"); // Thu 10:30 AM IST
     const inn = await emp2.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 });
     expect(inn.status).toBe(201);
     expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
-    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_out");
+    at("2026-12-24T06:00:00Z"); // 11:30: walks out
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("paused");
     expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
-    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_in");
-    // Weak GPS and late evening are ignored.
-    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 900 })).body.action).toBe("none");
+    const today = (await emp2.get("/attendance/today")).body;
+    expect(today.open.pausedAt).toBeTruthy();
+    // Weak GPS is ignored.
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 900 })).body.action).toBe("none");
+    at("2026-12-24T06:45:00Z"); // 12:15: back after 45 minutes
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("resumed");
+    at("2026-12-24T07:00:00Z"); // 12:30: out again, still out at check-out
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("paused");
+    at("2026-12-24T07:30:00Z"); // 1:00 PM: the employee checks out (from anywhere)
+    const out = await emp2.post("/attendance/check-out", {});
+    expect(out.status).toBe(200);
+    expect(out.body.pausedMinutes).toBe(75); // 45 + 30
+    expect(out.body.minutes).toBe(150 - 75); // 10:30 to 1:00 is 150 minutes
+    const pauses = (await emp2.get(`/attendance/sessions/${out.body.id}/pauses`)).body.pauses;
+    expect(pauses.map((p: any) => p.minutes)).toEqual([45, 30]);
+    const week = (await emp2.get("/attendance/week")).body;
+    expect(week.pausedMinutes).toBeGreaterThanOrEqual(75);
     at("2026-12-24T15:00:00Z"); // 8:30 PM IST
     expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.why).toBe("outside_hours");
   });
@@ -301,7 +316,8 @@ describe("Office boundary with 4 corners", () => {
     const inn = await emp.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat + 0.0015, lng: OFFICE.lng, accuracy: 10 });
     expect(inn.status).toBe(201); // ~165 m from the pin: outside the old circle, inside the rectangle
     expect((await emp.post("/attendance/ping", { lat: OFFICE.lat - 0.0018, lng: OFFICE.lng + 0.0018, accuracy: 10 })).body.action).toBe("none");
-    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat + 0.004, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_out");
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat + 0.004, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("paused");
+    await emp.post("/attendance/check-out", {});
     const far = await emp.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat + 0.004, lng: OFFICE.lng, accuracy: 10 });
     expect(far.body.code).toBe("OUTSIDE");
     await pool.query(`UPDATE locations SET corners = NULL`);

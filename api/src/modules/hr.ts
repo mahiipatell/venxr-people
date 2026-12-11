@@ -428,8 +428,15 @@ hrRouter.post("/corrections/:id/decide", async (req, res) => {
       let out = input.outTime ? istDateTime(c.workDate, input.outTime) : c.requestedOutAt;
       if (out <= c.inAt) out = new Date(out.getTime() + 86_400_000);
       await client.query(
-        `UPDATE attendance_sessions SET out_at = $2, status = 'corrected',
-           minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int WHERE id = $1`,
+        `UPDATE attendance_pauses SET ended_at = $2, minutes = GREATEST(0, floor(extract(epoch FROM ($2 - started_at)) / 60))::int
+           WHERE session_id = $1 AND ended_at IS NULL AND started_at < $2`,
+        [c.sessionId, out],
+      );
+      await client.query(
+        `UPDATE attendance_sessions SET out_at = $2, status = 'corrected', paused_at = NULL,
+           paused_minutes = (SELECT COALESCE(sum(minutes), 0) FROM attendance_pauses WHERE session_id = $1),
+           minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60)::int
+             - (SELECT COALESCE(sum(minutes), 0) FROM attendance_pauses WHERE session_id = $1)) WHERE id = $1`,
         [c.sessionId, out],
       );
       await client.query(

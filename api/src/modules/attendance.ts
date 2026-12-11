@@ -21,7 +21,8 @@ import { AppError, badRequest, conflict, forbidden, notFound } from "../lib/erro
 import { now, todayIST } from "../lib/clock";
 import { parse } from "../lib/validate";
 import { notifyHR } from "../lib/notify";
-import { me } from "../middleware/auth";
+import { isHR, me } from "../middleware/auth";
+import { weekOf } from "../lib/wfhPolicy";
 
 export const attendanceRouter = Router();
 
@@ -40,7 +41,9 @@ export async function closeStaleSessions(userId?: string): Promise<number> {
 }
 
 const SESSION_COLUMNS = `s.id, s.work_date AS "workDate", s.mode, s.location_id AS "locationId",
-  l.name AS "locationName", s.in_at AS "inAt", s.out_at AS "outAt", s.status, s.minutes`;
+  l.name AS "locationName", s.in_at AS "inAt", s.out_at AS "outAt", s.status, s.minutes,
+  s.paused_at AS "pausedAt", s.paused_minutes AS "pausedMinutes",
+  (SELECT count(*)::int FROM attendance_pauses p WHERE p.session_id = s.id) AS "pauses"`;
 
 /** Today's state for the Home screen, in one request. */
 attendanceRouter.get("/today", async (req, res) => {
@@ -111,7 +114,7 @@ function requestKey(req: import("express").Request): string | null {
 }
 
 const RETURNED_SESSION = `id, work_date AS "workDate", mode, location_id AS "locationId", in_at AS "inAt",
-  out_at AS "outAt", status, minutes`;
+  out_at AS "outAt", status, minutes, paused_at AS "pausedAt", paused_minutes AS "pausedMinutes"`;
 
 async function sessionByKey(userId: string, column: "in_request_key" | "out_request_key", key: string | null) {
   if (!key) return undefined;
@@ -239,44 +242,70 @@ attendanceRouter.post("/ping", async (req, res) => {
   if (!locations.length) return none("no_locations");
   const near = locations.map((l) => ({ ...l, out: metresOutside(lat, lng, l) })).sort((a, b) => a.out - b.out)[0]!;
   const margin = Math.min(accuracy, 50);
-  const open = await one<{ id: string; mode: string }>(
-    "SELECT id, mode FROM attendance_sessions WHERE user_id = $1 AND status = 'open'",
+  const open = await one<{ id: string; mode: string; pausedAt: Date | null }>(
+    `SELECT id, mode, paused_at AS "pausedAt" FROM attendance_sessions WHERE user_id = $1 AND status = 'open'`,
     [user.id],
   );
-  if (open) {
-    if ((open.mode === "office" || open.mode === "client") && near.out > margin) {
-      await query(
-        `UPDATE attendance_sessions SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed', auto_out = true,
-                minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int
-         WHERE id = $1 AND status = 'open'`,
-        [open.id, now(), lat, lng, accuracy],
-      );
-      return res.json({ action: "checked_out", locationName: near.name });
-    }
-    return none("still_in");
+  if (!open || (open.mode !== "office" && open.mode !== "client")) return none("not_in_office");
+  const t = now();
+  if (!open.pausedAt && near.out > margin) {
+    // Left the boundary: pause the work time (the check-in stays open).
+    const r = await pool.query(`UPDATE attendance_sessions SET paused_at = $2 WHERE id = $1 AND paused_at IS NULL`, [open.id, t]);
+    if (r.rowCount) await query(`INSERT INTO attendance_pauses (session_id, started_at, lat, lng) VALUES ($1, $2, $3, $4)`, [open.id, t, lat, lng]);
+    return res.json({ action: "paused", locationName: near.name });
   }
-  if (near.out > 0) return none("outside");
-  const last = await one<{ autoOut: boolean }>(
-    `SELECT auto_out AS "autoOut" FROM attendance_sessions WHERE user_id = $1 AND work_date = $2 ORDER BY in_at DESC LIMIT 1`,
-    [user.id, today],
-  );
-  if (!last?.autoOut) return none("not_auto");
-  const leave = await one(
-    "SELECT 1 FROM leave_requests WHERE user_id = $1 AND status = 'approved' AND half = 'none' AND $2 BETWEEN start_date AND end_date",
-    [user.id, today],
-  );
-  if (leave) return none("on_leave");
-  try {
+  if (open.pausedAt && near.out === 0) {
+    // Back inside: resume, and add this pause to the total.
     await query(
-      `INSERT INTO attendance_sessions (user_id, work_date, mode, location_id, in_at, in_lat, in_lng, in_accuracy)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [user.id, today, near.type === "client" ? "client" : "office", near.id, now(), lat, lng, accuracy],
+      `UPDATE attendance_pauses SET ended_at = $2, minutes = GREATEST(0, floor(extract(epoch FROM ($2 - started_at)) / 60))::int
+       WHERE session_id = $1 AND ended_at IS NULL`,
+      [open.id, t],
     );
-  } catch (err) {
-    if ((err as { code?: string }).code === "23505") return none("already_in");
-    throw err;
+    await query(
+      `UPDATE attendance_sessions SET paused_at = NULL, paused_minutes = (SELECT COALESCE(sum(minutes), 0) FROM attendance_pauses WHERE session_id = $1) WHERE id = $1`,
+      [open.id],
+    );
+    return res.json({ action: "resumed", locationName: near.name });
   }
-  res.json({ action: "checked_in", locationName: near.name });
+  none(open.pausedAt ? "still_out" : "still_in");
+});
+
+/** This week (Mon to today): time on site, time paused, days attended. */
+attendanceRouter.get("/week", async (req, res) => {
+  const user = me(req);
+  const today = todayIST();
+  const { monday } = weekOf(today);
+  const r = await one<{ onSite: number; paused: number; days: number; open: Date | null; openPausedAt: Date | null; openPaused: number }>(
+    `SELECT COALESCE(sum(minutes) FILTER (WHERE status <> 'open'), 0)::int AS "onSite",
+            COALESCE(sum(paused_minutes) FILTER (WHERE status <> 'open'), 0)::int AS paused,
+            count(DISTINCT work_date)::int AS days,
+            max(in_at) FILTER (WHERE status = 'open') AS open,
+            max(paused_at) FILTER (WHERE status = 'open') AS "openPausedAt",
+            COALESCE(max(paused_minutes) FILTER (WHERE status = 'open'), 0)::int AS "openPaused"
+     FROM attendance_sessions WHERE user_id = $1 AND work_date BETWEEN $2 AND $3`,
+    [user.id, monday, today],
+  );
+  // Add the session still running now.
+  let onSite = r?.onSite ?? 0, paused = r?.paused ?? 0;
+  if (r?.open) {
+    const t = +now();
+    const pausing = r.openPausedAt ? Math.floor((t - +r.openPausedAt) / 60_000) : 0;
+    paused += r.openPaused + pausing;
+    onSite += Math.max(0, Math.floor((t - +r.open) / 60_000) - r.openPaused - pausing);
+  }
+  res.json({ from: monday, to: today, onSiteMinutes: onSite, pausedMinutes: paused, days: r?.days ?? 0 });
+});
+
+/** Every pause of one session: when it started and ended, and for how long. */
+attendanceRouter.get("/sessions/:id/pauses", async (req, res) => {
+  const user = me(req);
+  const own = await one("SELECT 1 FROM attendance_sessions WHERE id = $1 AND user_id = $2", [req.params.id, user.id]);
+  if (!own && !isHR(user)) throw forbidden("Not yours.");
+  const pauses = await query(
+    `SELECT started_at AS "startedAt", ended_at AS "endedAt", minutes FROM attendance_pauses WHERE session_id = $1 ORDER BY started_at`,
+    [req.params.id],
+  );
+  res.json({ pauses });
 });
 
 attendanceRouter.post("/check-out", async (req, res) => {
@@ -290,10 +319,21 @@ attendanceRouter.post("/check-out", async (req, res) => {
   }
   await closeStaleSessions(user.id);
   const t = now();
+  // Still paused (outside the boundary) at check-out: the pause ends now.
+  await query(
+    `UPDATE attendance_pauses p SET ended_at = $2, minutes = GREATEST(0, floor(extract(epoch FROM ($2 - p.started_at)) / 60))::int
+     FROM attendance_sessions s WHERE p.session_id = s.id AND s.user_id = $1 AND s.status = 'open' AND p.ended_at IS NULL`,
+    [user.id, t],
+  );
+  await query(
+    `UPDATE attendance_sessions s SET paused_minutes = (SELECT COALESCE(sum(p.minutes), 0) FROM attendance_pauses p WHERE p.session_id = s.id), paused_at = NULL
+     WHERE s.user_id = $1 AND s.status = 'open'`,
+    [user.id],
+  );
   const session = await one(
     `UPDATE attendance_sessions
      SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed', out_request_key = $6,
-         minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int
+         minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60)::int - paused_minutes)
      WHERE user_id = $1 AND status = 'open'
      RETURNING ${RETURNED_SESSION}`,
     [user.id, t, input.lat ?? null, input.lng ?? null, input.accuracy ?? null, key],

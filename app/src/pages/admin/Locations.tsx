@@ -1,6 +1,7 @@
 // Locations (design: H08), HR and super-admin: where people can check in. Drag the pin or use
 // your current position; the dashed circle is the check-in radius.
 import { useEffect, useRef, useState } from "react";
+import { orderCorners } from "@venxr/shared/src/geo";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -36,7 +37,7 @@ export function Locations() {
 
   const save = useMutation({
     mutationFn: (l: Loc) => {
-      const body = { name: l.name.trim(), type: l.type, address: l.address.trim(), lat: l.lat, lng: l.lng, radiusM: l.radiusM, active: l.active, corners: l.corners?.length === 4 ? l.corners : null };
+      const body = { name: l.name.trim(), type: l.type, address: l.address.trim(), lat: l.lat, lng: l.lng, radiusM: l.radiusM, active: l.active, corners: l.corners != null ? l.corners : null };
       return l.id ? api<Loc>(`/admin/locations/${l.id}`, { method: "PATCH", body }) : api<Loc>("/admin/locations", { body });
     },
     onSuccess: (saved) => {
@@ -97,7 +98,8 @@ export function Locations() {
                 <h2 className="t2">{sel.id ? sel.name || "Location" : "New location"}</h2>
                 <span className="r8 s">Active <button className={cx("tog", !sel.active && "offt")} aria-label="Active" aria-pressed={sel.active} onClick={() => setSel({ ...sel, active: !sel.active })} /></span>
               </div>
-              <div className="seg" role="radiogroup" aria-label="Office boundary">
+              <p className="fl">Boundary type</p>
+              <div className="seg" role="radiogroup" aria-label="Boundary type">
                 {([["circle", "Circle (radius)"], ["corners", "4 corners"]] as const).map(([v, l]) => {
                   const on = v === "corners" ? sel.corners != null : sel.corners == null;
                   return <button key={v} role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => setSel({ ...sel, corners: v === "corners" ? (sel.corners ?? []) : null })}>{l}</button>;
@@ -116,7 +118,8 @@ export function Locations() {
                   setSel((s) => {
                     if (!s) return s;
                     if (s.corners == null) return { ...s, lat, lng };
-                    const next: [number, number][] = s.corners.length >= 4 ? [[lat, lng]] : [...s.corners, [lat, lng]];
+                    const tapped: [number, number][] = s.corners.length >= 4 ? [[lat, lng]] : [...s.corners, [lat, lng]];
+                    const next = tapped.length === 4 ? (orderCorners(tapped) as [number, number][]) : tapped;
                     // The pin sits in the middle of the 4 corners.
                     const mid = next.length === 4 ? { lat: Number((next.reduce((a, c) => a + c[0], 0) / 4).toFixed(6)), lng: Number((next.reduce((a, c) => a + c[1], 0) / 4).toFixed(6)) } : {};
                     return { ...s, ...mid, corners: next };
@@ -126,10 +129,12 @@ export function Locations() {
               {sel.corners != null && (
                 <CornerInputs
                   corners={sel.corners}
-                  onChange={(next) =>
+                  onChange={(typed) =>
                     setSel((s) => {
                       if (!s) return s;
+                      let next = typed;
                       const full = next.length === 4 && next.every((c) => Number.isFinite(c[0]) && Number.isFinite(c[1]));
+                      if (full) next = orderCorners(next) as [number, number][];
                       const mid = full ? { lat: Number((next.reduce((a, c) => a + c[0], 0) / 4).toFixed(6)), lng: Number((next.reduce((a, c) => a + c[1], 0) / 4).toFixed(6)) } : {};
                       return { ...s, ...mid, corners: next };
                     })
@@ -168,7 +173,7 @@ export function Locations() {
                 )}
                 {!confirmDel && <>
                 <button className="btn sec" style={{ width: "auto" }} disabled={!dirty} onClick={() => setSel(original ? { ...original } : list[0] ? { ...list[0] } : null)}>Discard</button>
-                <button className="btn" style={{ width: "auto" }} disabled={!dirty || sel.name.trim().length < 2 || save.isPending} onClick={() => save.mutate(sel)}>{save.isPending ? <Spinner white /> : null}Save location</button>
+                <button className="btn" style={{ width: "auto" }} disabled={!dirty || sel.name.trim().length < 2 || save.isPending || (sel.corners != null && sel.corners.length !== 4)} onClick={() => save.mutate(sel)}>{save.isPending ? <Spinner white /> : null}Save location</button>
                 </>}
               </div>
             </section>
@@ -272,9 +277,11 @@ function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: numbe
   useEffect(() => {
     if (!el.current) return;
     const m = L.map(el.current, { zoomControl: true, attributionControl: true }).setView([lat, lng], 17);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
+    // Satellite view, so HR can see the building's real outline.
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }).addTo(m);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 }).addTo(m);
     const mk = L.marker([lat, lng], { draggable: true, icon: pinIcon, keyboard: true, title: "Location pin" }).addTo(m);
-    const c = L.circle([lat, lng], { radius: loc.radiusM, color: "#050545", weight: 2, dashArray: "6 6", fillColor: "#83C2F8", fillOpacity: 0.2 }).addTo(m);
+    const c = L.circle([lat, lng], { radius: loc.radiusM, color: "#FFD84D", weight: 2, dashArray: "6 6", fillColor: "#83C2F8", fillOpacity: 0.2 }).addTo(m);
     mk.on("drag", () => c.setLatLng(mk.getLatLng()));
     mk.on("dragend", () => {
       const p = mk.getLatLng();
@@ -284,7 +291,7 @@ function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: numbe
     map.current = m;
     marker.current = mk;
     circle.current = c;
-    poly.current = L.polygon([], { color: "#050545", weight: 2, dashArray: "6 6", fillColor: "#83C2F8", fillOpacity: 0.25 }).addTo(m);
+    poly.current = L.polygon([], { color: "#FFD84D", weight: 3, fillColor: "#83C2F8", fillOpacity: 0.25 }).addTo(m);
     return () => {
       m.remove();
       map.current = null;

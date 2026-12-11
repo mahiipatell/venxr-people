@@ -1,6 +1,6 @@
 // HR and super-admin: office and client-site locations (geofences). Roles: super-admin only.
 import { Router } from "express";
-import { locationSchema, roleUpdateSchema } from "@venxr/shared";
+import { locationSchema, orderCorners, roleUpdateSchema } from "@venxr/shared";
 import { one, pool, query } from "../db/pool";
 import { badRequest, forbidden, notFound } from "../lib/errors";
 import { parse } from "../lib/validate";
@@ -24,7 +24,7 @@ adminRouter.post("/locations", async (req, res) => {
   const row = await one(
     `INSERT INTO locations (name, type, address, lat, lng, radius_m, active, corners) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING ${LOCATION_COLUMNS}`,
-    [input.name, input.type, input.address, input.lat, input.lng, input.radiusM, input.active, input.corners ? JSON.stringify(input.corners) : null],
+    [input.name, input.type, input.address, input.lat, input.lng, input.radiusM, input.active, input.corners ? JSON.stringify(orderCorners(input.corners)) : null],
   );
   await audit(actor.id, "create", "location", row.id, null, input);
   res.status(201).json(row);
@@ -42,7 +42,7 @@ adminRouter.patch("/locations/:id", async (req, res) => {
   const row = await one(
     `UPDATE locations SET name = $2, type = $3, address = $4, lat = $5, lng = $6, radius_m = $7, active = $8, corners = $9
      WHERE id = $1 RETURNING ${LOCATION_COLUMNS}`,
-    [before.id, next.name, next.type, next.address, next.lat, next.lng, next.radiusM, next.active, next.corners ? JSON.stringify(next.corners) : null],
+    [before.id, next.name, next.type, next.address, next.lat, next.lng, next.radiusM, next.active, next.corners ? JSON.stringify(orderCorners(next.corners)) : null],
   );
   await audit(actor.id, "update", "location", before.id, before, input);
   res.json(row);

@@ -44,3 +44,9 @@ export function metresOutside(lat: number, lng: number, loc: { lat: number; lng:
   }
   return best;
 }
+
+/** Orders 4 corners round their centre so they join into one closed shape (no crossed "bow-tie"). */
+export function orderCorners(c: Corners): Corners {
+  const cy = c.reduce((a, p) => a + p[0], 0) / c.length, cx = c.reduce((a, p) => a + p[1], 0) / c.length;
+  return [...c].sort((p, q) => Math.atan2(p[0] - cy, p[1] - cx) - Math.atan2(q[0] - cy, q[1] - cx));
+}

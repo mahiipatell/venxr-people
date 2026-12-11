@@ -73,6 +73,7 @@ export default function MyAttendance() {
     <>
       <TopBar title="Attendance" back={lead ? true : undefined} />
       <main className="bd pb">
+        <WeekCard />
         {q.isPending ? (
           <Skeleton h={360} />
         ) : q.error ? (
@@ -137,6 +138,7 @@ export default function MyAttendance() {
                         </div>
                       ))}
                     </div>
+                    <PauseLine sessions={day.sessions} />
                     <p className="s r8"><Icon name={first.mode === "wfh" ? "home" : first.mode === "on_duty" ? "briefcase" : "pin"} size="s" />
                       <span>
                         {[...new Set(day.sessions.map((s: any) => s.locationName ?? (s.mode === "wfh" ? "Work from home" : "On duty")))].join(", ")}
@@ -160,6 +162,46 @@ export default function MyAttendance() {
 
 function labelFor(s: DayState | undefined) {
   return { present: "Present", wfh: "WFH", leave: "Leave", incomplete: "Incomplete", corrected: "Corrected by HR", holiday: "Holiday", off: "Weekly off", absent: "No check-in", future: "Upcoming" }[s ?? "future"];
+}
+
+/** Paused time for a day, and every pause when tapped (time outside the office boundary). */
+function PauseLine({ sessions }: { sessions: any[] }) {
+  const [open, setOpen] = useState(false);
+  const paused = sessions.reduce((a, x) => a + (x.pausedMinutes ?? 0), 0);
+  const count = sessions.reduce((a, x) => a + (x.pauses ?? 0), 0);
+  const ids = sessions.filter((x) => x.pauses > 0).map((x) => x.id);
+  const q = useQuery({
+    queryKey: ["pauses", ids.join(",")],
+    queryFn: async () => (await Promise.all(ids.map((id) => api<{ pauses: any[] }>(`/attendance/sessions/${id}/pauses`)))).flatMap((r) => r.pauses),
+    enabled: open && ids.length > 0,
+  });
+  if (!count) return null;
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <button className="lnk" style={{ fontSize: 12, alignSelf: "flex-start" }} aria-expanded={open} onClick={() => setOpen(!open)}>
+        Paused {hoursMinutes(paused)} · {count} {count === 1 ? "pause" : "pauses"} outside the office
+      </button>
+      {open && (q.data ?? []).map((p, i) => (
+        <p key={i} className="s">{clock(p.startedAt)} to {p.endedAt ? clock(p.endedAt) : "now"} · {p.endedAt ? hoursMinutes(p.minutes) : "ongoing"}</p>
+      ))}
+    </div>
+  );
+}
+
+function WeekCard() {
+  const q = useQuery({ queryKey: ["attendance-week"], queryFn: () => api<{ onSiteMinutes: number; pausedMinutes: number; days: number }>("/attendance/week"), refetchInterval: 60_000 });
+  if (!q.data) return null;
+  const h = (m: number) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
+  return (
+    <section className="card" style={{ gap: 8 }} aria-label="This week">
+      <h2 className="t3" style={{ fontWeight: 700 }}>This week</h2>
+      <div className="row">
+        <div className="col" style={{ gap: 0, flex: 1 }}><p className="s">On site</p><p className="p b">{h(q.data.onSiteMinutes)}</p></div>
+        <div className="col" style={{ gap: 0, flex: 1 }}><p className="s">Paused</p><p className="p b">{h(q.data.pausedMinutes)}</p></div>
+        <div className="col" style={{ gap: 0, flex: 1 }}><p className="s">Days</p><p className="p b">{q.data.days}</p></div>
+      </div>
+    </section>
+  );
 }
 
 function DayStatus({ state, today }: { state: DayState; today?: boolean }) {

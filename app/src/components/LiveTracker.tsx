@@ -22,9 +22,9 @@ export default function LiveTracker() {
     let watcherId: string | null = null;
     let lastSent = 0;
     const onResult = (r: { action: string; locationName?: string }) => {
-      if (r.action === "checked_out" || r.action === "checked_in") {
+      if (r.action === "paused" || r.action === "resumed") {
         qc.invalidateQueries();
-        toast({ text: r.action === "checked_out" ? `You left ${r.locationName ?? "the office"}, so you're checked out.` : `Back at ${r.locationName ?? "the office"}: checked in again.`, tone: "info", wide: true });
+        toast({ text: r.action === "paused" ? `Check-in paused: you're outside ${r.locationName ?? "the office"}. Time stops until you're back.` : `Check-in resumed at ${r.locationName ?? "the office"}.`, tone: "info", wide: true });
       }
     };
     const start = async () => {
@@ -81,11 +81,11 @@ export default function LiveTracker() {
         const r = await api<{ action: string; locationName?: string }>("/attendance/ping", {
           body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) },
         });
-        if (r.action === "checked_out" || r.action === "checked_in") {
+        if (r.action === "paused" || r.action === "resumed") {
           for (const k of ["today", "attendance-today", "history"]) qc.invalidateQueries({ queryKey: [k] });
           qc.invalidateQueries();
           toast({
-            text: r.action === "checked_out" ? `You left ${r.locationName ?? "the office"}, so you're checked out.` : `Back at ${r.locationName ?? "the office"}: checked in again.`,
+            text: r.action === "paused" ? `Check-in paused: you're outside ${r.locationName ?? "the office"}. Time stops until you're back.` : `Check-in resumed at ${r.locationName ?? "the office"}.`,
             tone: "info",
             wide: true,
           });

@@ -15,7 +15,7 @@ import { Avatar, Banner, Icon, Skeleton, Sheet, Spinner, TopBar, useToast, cx } 
 import { LocationConsent } from "./Login";
 
 interface Location { id: string; name: string; type: "office" | "client"; lat: number; lng: number; radiusM: number }
-interface Session { id: string; workDate: string; mode: string; locationName: string | null; inAt: string; outAt: string | null; status: string; minutes: number }
+interface Session { id: string; workDate: string; mode: string; locationName: string | null; inAt: string; outAt: string | null; status: string; minutes: number; pausedAt?: string | null; pausedMinutes?: number }
 export interface Today {
   today: string;
   serverTime: string;
@@ -77,7 +77,10 @@ export default function Home() {
     const t = setInterval(() => tick((n) => n + 1), 15_000);
     return () => clearInterval(t);
   }, [data?.open]);
-  const openMinutes = data?.open ? Math.max(0, Math.floor((Date.now() + offset - new Date(data.open.inAt).getTime()) / 60_000)) : 0;
+  // Time outside the office boundary doesn't count: subtract finished pauses and the one running now.
+  const pausedNow = data?.open?.pausedAt ? Math.max(0, Math.floor((Date.now() + offset - new Date(data.open.pausedAt).getTime()) / 60_000)) : 0;
+  const pausedTotal = (data?.open?.pausedMinutes ?? 0) + pausedNow;
+  const openMinutes = data?.open ? Math.max(0, Math.floor((Date.now() + offset - new Date(data.open.inAt).getTime()) / 60_000) - pausedTotal) : 0;
   const workedToday = (data?.closedMinutes ?? 0) + (data?.open && data.open.workDate === data.today ? openMinutes : 0);
 
   const checkIn = useMutation({
@@ -222,7 +225,7 @@ export default function Home() {
             ) : data?.open ? (
               <>
                 <Ring size="big" progress={Math.min(1, workedToday / shiftMinutes(shift))}>
-                  <span className="st ok">Working</span>
+                  {data.open.pausedAt ? <span className="st wait">Check-in paused</span> : <span className="st ok">Working</span>}
                   <p className="t0" aria-label={`${Math.floor(workedToday / 60)} hours ${workedToday % 60} minutes`}>{hhmm(workedToday)}</p>
                   <p className="s">of {Math.round(shiftMinutes(shift) / 6) / 10}h shift</p>
                 </Ring>
@@ -230,6 +233,12 @@ export default function Home() {
                   <Icon name="check" size="s" />
                   Checked in at {clock(data.open.inAt)} · {data.open.locationName?.replace(/ office$/, "") ?? MODE_LABEL[data.open.mode]}
                 </p>
+                {(data.open.pausedAt || pausedTotal > 0) && (
+                  <p className="s" style={{ textAlign: "center", color: data.open.pausedAt ? "var(--amber-ink, #634700)" : undefined }}>
+                    {data.open.pausedAt ? `Paused since ${clock(data.open.pausedAt)}: you're outside the office area. It resumes when you're back. ` : ""}
+                    Paused {hhmm(pausedTotal)} today
+                  </p>
+                )}
               </>
             ) : offline ? (
               <Ring size="big">
