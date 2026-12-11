@@ -73,7 +73,8 @@ describe("Roles are enforced on the server", () => {
   it("blocks employees from HR and admin routes", async () => {
     expect((await emp.get("/hr/employees")).status).toBe(403);
     expect((await emp.get("/admin/locations")).status).toBe(403);
-    expect((await hr.get("/admin/locations")).status).toBe(403); // super-admin only
+    expect((await hr.get("/admin/locations")).status).toBe(200); // HR manages locations too
+    expect((await hr.patch(`/admin/users/${ids.emp}/role`, { role: "hr" })).status).toBe(403); // roles: super-admin only
   });
 
   it("gives team views to managers only, for their reporting line", async () => {

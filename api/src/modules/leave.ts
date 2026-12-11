@@ -9,7 +9,7 @@ import { parse } from "../lib/validate";
 import { notify, notifyHR } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
 import { me } from "../middleware/auth";
-import { balanceFor, checkLeaveRequest, leaveSettings, leaveTypes, resolveApprover } from "../services/leave";
+import { balanceFor, checkLeaveRequest, eligibleFor, leaveSettings, leaveTypes, quotaLeft, resolveApprover } from "../services/leave";
 import { saveUpload } from "./files";
 
 export const leaveRouter = Router();
@@ -22,12 +22,20 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 *
 leaveRouter.get("/overview", async (req, res) => {
   const user = me(req);
   const today = todayIST();
-  const [types, balance, holidays, settings] = await Promise.all([
+  const [allTypes, balance, holidays, settings] = await Promise.all([
     leaveTypes(),
     balanceFor(user),
     query("SELECT date, name FROM holidays WHERE date >= $1 ORDER BY date LIMIT 40", [addDays(today, -30)]),
     leaveSettings(),
   ]);
+  // Only the types this person can take; types with their own allowance say what's left.
+  const types = await Promise.all(
+    allTypes.filter((t) => eligibleFor(user, t, today)).map(async (t) => {
+      if (t.quotaDays === null) return { ...t, own: null };
+      const q = await quotaLeft(user, t, today);
+      return { ...t, own: { left: q.left, used: q.used, of: t.quotaDays, word: q.word, periodEnd: q.end } };
+    }),
+  );
   res.json({ today, types, balance, holidays, settings });
 });
 
@@ -36,8 +44,9 @@ leaveRouter.get("/balance", async (req, res) => {
   res.json(await balanceFor(me(req)));
 });
 
-leaveRouter.get("/types", async (_req, res) => {
-  res.json({ types: await leaveTypes() });
+leaveRouter.get("/types", async (req, res) => {
+  const user = me(req);
+  res.json({ types: (await leaveTypes()).filter((t) => eligibleFor(user, t)) });
 });
 
 leaveRouter.post("/quote", async (req, res) => {

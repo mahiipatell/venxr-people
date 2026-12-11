@@ -27,18 +27,69 @@ export interface LeaveType {
   documentAfterDays: number | null;
   backdateDays: number;
   active: boolean;
+  /** null: uses the shared yearly balance. Otherwise its own allowance per `frequency`. */
+  quotaDays: number | null;
+  frequency: Frequency | null;
+  employmentTypes: string[];
+  genders: string[] | null;
+  afterProbation: boolean;
 }
+
+export type Frequency = "monthly" | "quarterly" | "half_yearly" | "yearly";
+export const FREQUENCY_MONTHS: Record<Frequency, number> = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 };
+export const FREQUENCY_WORD: Record<Frequency, string> = { monthly: "this month", quarterly: "this quarter", half_yearly: "this half-year", yearly: "this year" };
 
 const LEAVE_TYPE_COLUMNS = `id, code, name, notice_days AS "noticeDays", max_days AS "maxDays",
   half_day_allowed AS "halfDayAllowed", document_after_days AS "documentAfterDays",
-  backdate_days AS "backdateDays", active`;
+  backdate_days AS "backdateDays", active, quota_days::float AS "quotaDays", frequency,
+  employment_types AS "employmentTypes", genders, after_probation AS "afterProbation"`;
 
 export async function leaveTypes(db: Db = pool, activeOnly = true): Promise<LeaveType[]> {
   return query<LeaveType>(
-    `SELECT ${LEAVE_TYPE_COLUMNS} FROM leave_types ${activeOnly ? "WHERE active" : ""} ORDER BY sort_order, name`,
+    `SELECT ${LEAVE_TYPE_COLUMNS} FROM leave_types WHERE deleted_at IS NULL ${activeOnly ? "AND active" : ""} ORDER BY sort_order, name`,
     [],
     db,
   );
+}
+
+/** Whether this person may take this type: employment type, gender, and (if set) probation over. */
+export function eligibleFor(person: PersonForLeave, type: LeaveType, today = todayIST()): boolean {
+  if (person.employmentType && !type.employmentTypes.includes(person.employmentType)) return false;
+  if (type.genders && type.genders.length && !(person.gender && type.genders.includes(person.gender))) return false;
+  if (type.afterProbation && person.probationEndDate && person.probationEndDate >= today) return false;
+  return true;
+}
+
+/** The allowance period (month, quarter, half-year or year, aligned to the April leave year) containing `date`. */
+export function periodOf(date: string, frequency: Frequency, yearStartMonth: number): { start: string; end: string } {
+  const { start: yearStart } = leaveYearRange(leaveYearOf(date, yearStartMonth), yearStartMonth);
+  const len = FREQUENCY_MONTHS[frequency];
+  const monthsIn = (Number(date.slice(0, 4)) - Number(yearStart.slice(0, 4))) * 12 + (Number(date.slice(5, 7)) - Number(yearStart.slice(5, 7)));
+  const start = addMonthsISO(yearStart, Math.floor(monthsIn / len) * len);
+  return { start, end: addDays(addMonthsISO(start, len), -1) };
+}
+
+function addMonthsISO(first: string, n: number): string {
+  const y = Number(first.slice(0, 4));
+  const m = Number(first.slice(5, 7)) - 1 + n;
+  const yy = y + Math.floor(m / 12);
+  const mm = ((m % 12) + 12) % 12 + 1;
+  return `${yy}-${String(mm).padStart(2, "0")}-01`;
+}
+
+/** What's left of a type's own allowance in the period containing `date`. */
+export async function quotaLeft(person: PersonForLeave, type: LeaveType, date: string, db: Db = pool, ignoreRequestId?: string) {
+  const settings = await leaveSettings(db);
+  const period = periodOf(date, type.frequency ?? "yearly", settings.yearStartMonth);
+  const row = await one<{ used: number }>(
+    `SELECT coalesce(sum(days), 0)::float AS used FROM leave_requests
+     WHERE user_id = $1 AND leave_type_id = $2 AND status IN ('pending', 'approved')
+       AND start_date BETWEEN $3 AND $4 AND ($5::uuid IS NULL OR id <> $5)`,
+    [person.id, type.id, period.start, period.end, ignoreRequestId ?? null],
+    db,
+  );
+  const used = row?.used ?? 0;
+  return { ...period, used, left: Math.max(0, (type.quotaDays ?? 0) - used), word: FREQUENCY_WORD[type.frequency ?? "yearly"] };
 }
 
 export async function leaveSettings(db: Db = pool): Promise<LeaveSettings> {
@@ -61,6 +112,8 @@ interface PersonForLeave {
   id: string;
   joiningDate: string;
   probationEndDate: string | null;
+  employmentType?: string | null;
+  gender?: string | null;
 }
 
 export interface BalanceSummary {
@@ -91,7 +144,8 @@ export async function balanceFor(person: PersonForLeave, leaveYear?: number, db:
             sum(days) FILTER (WHERE status = 'approved') AS used,
             sum(days) FILTER (WHERE status = 'pending') AS held,
             0 AS adjustments
-     FROM leave_requests WHERE user_id = $1 AND status IN ('approved', 'pending') GROUP BY leave_year
+     FROM leave_requests WHERE user_id = $1 AND status IN ('approved', 'pending')
+       AND leave_type_id IN (SELECT id FROM leave_types WHERE quota_days IS NULL) GROUP BY leave_year
      UNION ALL
      SELECT leave_year, 0, 0, sum(delta) FROM leave_adjustments WHERE user_id = $1 GROUP BY leave_year`,
     [person.id],
@@ -144,6 +198,7 @@ export async function checkLeaveRequest(
 ): Promise<LeaveQuote> {
   const type = (await leaveTypes(db)).find((t) => t.id === input.leaveTypeId);
   if (!type) throw badRequest("BAD_TYPE", "Pick a leave type.");
+  if (!eligibleFor(person, type)) throw badRequest("NOT_ELIGIBLE", `${type.name} leave isn't available to you.`);
   const settings = await leaveSettings(db);
   const today = todayIST();
   const { startDate, endDate, half } = input;
@@ -208,6 +263,24 @@ export async function checkLeaveRequest(
   if (dayClash) {
     const what = dayClash.kind === "on_duty" ? "On duty" : "WFH";
     throw conflict("DAY_CLASH", `You have ${what} on ${shortDate(dayClash.date)}. Only one request per day.`);
+  }
+
+  if (type.quotaDays !== null) {
+    const q = await quotaLeft(person, type, startDate, db, ignoreRequestId);
+    if (days > q.left) {
+      throw badRequest(
+        "NO_BALANCE",
+        q.left > 0 ? `This needs ${days} days, but you have ${q.left} ${type.name} left ${q.word}.` : `You've used your ${type.name} leave ${q.word}.`,
+        { available: q.left },
+      );
+    }
+    return {
+      days,
+      available: q.left,
+      after: Math.round((q.left - days) * 100) / 100,
+      documentRequired: type.documentAfterDays !== null && days > type.documentAfterDays,
+      leaveYear: year,
+    };
   }
 
   const balance = await balanceFor(person, year, db);

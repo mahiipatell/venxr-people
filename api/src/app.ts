@@ -86,7 +86,8 @@ export function createApp() {
   app.use("/badges", badgesRouter);
   app.use("/expenses", expensesRouter);
   app.use("/offboarding", offboardingRouter);
-  app.use("/admin", requireSuperadmin, adminRouter);
+  // Office locations are HR's to manage; changing someone's admin role stays super-admin only (checked in the route).
+  app.use("/admin", requireHR, adminRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

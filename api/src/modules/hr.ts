@@ -15,6 +15,7 @@ import {
   firstOfMonth,
   istDateTime,
   leaveSettingsSchema,
+  leaveTypeCreateSchema,
   leaveTypeUpdateSchema,
   leaveYearOf,
   shortDate,
@@ -307,22 +308,77 @@ hrRouter.get("/leave-types", async (_req, res) => {
   res.json({ types: await leaveTypes(pool, false), settings: await leaveSettings() });
 });
 
+hrRouter.post("/leave-types", async (req, res) => {
+  const actor = me(req);
+  const input = parse(leaveTypeCreateSchema, req.body);
+  const base = input.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30) || "leave";
+  const created = await tx(async (client) => {
+    const clash = await one("SELECT 1 FROM leave_types WHERE lower(name) = lower($1) AND deleted_at IS NULL", [input.name], client);
+    if (clash) throw conflict("NAME_TAKEN", `There's already a leave type called ${input.name}.`, { fields: { name: "This name is already used." } });
+    let code = base;
+    for (let n = 2; await one("SELECT 1 FROM leave_types WHERE code = $1", [code], client); n++) code = `${base}_${n}`;
+    const row = await one<{ id: string }>(
+      `INSERT INTO leave_types (code, name, notice_days, max_days, half_day_allowed, document_after_days, backdate_days, sort_order,
+                                quota_days, frequency, employment_types, genders, after_probation, active)
+       VALUES ($1, $2, $3, $4, $5, $6, 0, (SELECT coalesce(max(sort_order), 0) + 1 FROM leave_types), $7, $8, $9, $10, $11, true)
+       RETURNING id`,
+      [code, input.name, input.noticeDays, input.maxDays, input.halfDayAllowed, input.documentAfterDays,
+        input.quotaDays, input.frequency, input.employmentTypes, input.genders && input.genders.length ? input.genders : null, input.afterProbation],
+      client,
+    );
+    await audit(actor.id, "create", "leave_type", row!.id, null, input, client);
+    return row!.id;
+  });
+  res.status(201).json((await leaveTypes(pool, false)).find((t) => t.id === created));
+});
+
 hrRouter.patch("/leave-types/:id", async (req, res) => {
   const actor = me(req);
   const input = parse(leaveTypeUpdateSchema, req.body);
   const before = (await leaveTypes(pool, false)).find((t) => t.id === req.params.id);
   if (!before) throw notFound();
+  const quotaDays = input.quotaDays !== undefined ? input.quotaDays : before.quotaDays;
+  const frequency = input.frequency !== undefined ? input.frequency : before.frequency;
+  if ((quotaDays === null) !== (frequency === null)) throw badRequest("FREQUENCY", "Give both the number of days and how often.");
+  if (input.active === false) await assertNotLastType(before.id);
   await pool.query(
     `UPDATE leave_types SET notice_days = coalesce($2, notice_days),
        max_days = CASE WHEN $3 THEN $4::int ELSE max_days END, half_day_allowed = coalesce($5, half_day_allowed),
        document_after_days = CASE WHEN $6 THEN $7::int ELSE document_after_days END,
-       backdate_days = coalesce($8, backdate_days), active = coalesce($9, active)
+       backdate_days = coalesce($8, backdate_days), active = coalesce($9, active),
+       name = coalesce($10, name), quota_days = $11, frequency = $12,
+       employment_types = coalesce($13, employment_types),
+       genders = CASE WHEN $14 THEN $15::text[] ELSE genders END,
+       after_probation = coalesce($16, after_probation)
      WHERE id = $1`,
     [before.id, input.noticeDays ?? null, input.maxDays !== undefined, input.maxDays ?? null, input.halfDayAllowed ?? null,
-      input.documentAfterDays !== undefined, input.documentAfterDays ?? null, input.backdateDays ?? null, input.active ?? null],
+      input.documentAfterDays !== undefined, input.documentAfterDays ?? null, input.backdateDays ?? null, input.active ?? null,
+      input.name ?? null, quotaDays, frequency, input.employmentTypes ?? null,
+      input.genders !== undefined, input.genders && input.genders.length ? input.genders : null, input.afterProbation ?? null],
   );
   await audit(actor.id, "update", "leave_type", before.id, before, input);
   res.json((await leaveTypes(pool, false)).find((t) => t.id === before.id));
+});
+
+/** People always need at least one leave type to apply for. */
+async function assertNotLastType(id: string) {
+  const others = await one<{ n: number }>("SELECT count(*)::int AS n FROM leave_types WHERE active AND deleted_at IS NULL AND id <> $1", [id]);
+  if (!others?.n) throw badRequest("LAST_TYPE", "Keep at least one leave type, or add another one first.");
+}
+
+/** Delete a leave type. One with past requests is hidden (history keeps its name); an unused one is removed. */
+hrRouter.delete("/leave-types/:id", async (req, res) => {
+  const actor = me(req);
+  const before = (await leaveTypes(pool, false)).find((t) => t.id === req.params.id);
+  if (!before) throw notFound("That leave type doesn't exist.");
+  await assertNotLastType(before.id);
+  const used = await one("SELECT 1 FROM leave_requests WHERE leave_type_id = $1 LIMIT 1", [before.id]);
+  const pending = await one<{ n: number }>("SELECT count(*)::int AS n FROM leave_requests WHERE leave_type_id = $1 AND status = 'pending'", [before.id]);
+  if (pending?.n) throw conflict("HAS_PENDING", `${pending.n} ${before.name} ${pending.n === 1 ? "request is" : "requests are"} still waiting for approval. Decide ${pending.n === 1 ? "it" : "them"} first.`);
+  if (used) await pool.query("UPDATE leave_types SET active = false, deleted_at = now() WHERE id = $1", [before.id]);
+  else await pool.query("DELETE FROM leave_types WHERE id = $1", [before.id]);
+  await audit(actor.id, "delete", "leave_type", before.id, before, { kept: Boolean(used) });
+  res.json({ ok: true, removed: !used });
 });
 
 hrRouter.patch("/leave-settings", async (req, res) => {

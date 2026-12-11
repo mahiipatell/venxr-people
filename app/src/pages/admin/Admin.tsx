@@ -14,6 +14,7 @@ import { PolicyAdmin } from "./Policies";
 import { BadgeAdmin } from "./BadgeAdmin";
 import { AllClaims } from "../Expenses";
 import { Locations } from "./Locations";
+import { AttendanceAdmin } from "./AttendanceAdmin";
 
 export function useHrSummary() {
   return useQuery({
@@ -29,6 +30,7 @@ export default function Admin() {
   const summary = useHrSummary().data;
   const links: { to: string; label: string; icon: IconName; n?: number }[] = [
     { to: "/admin/employees", label: "Employees", icon: "users" },
+    { to: "/admin/attendance", label: "Attendance", icon: "pin" },
     { to: "/admin/onboarding", label: "Onboarding", icon: "user", n: summary?.onboardingOpen },
     { to: "/admin/corrections", label: "Missed check-outs", icon: "clock", n: summary?.pendingCorrections },
     { to: "/admin/offboarding", label: "Offboarding", icon: "flag", n: summary?.offboarding },
@@ -36,6 +38,7 @@ export default function Admin() {
     { to: "/admin/policies", label: "Policies", icon: "book" },
     { to: "/admin/expenses", label: "Expenses", icon: "wallet" },
     { to: "/admin/badges", label: "Badges", icon: "star" },
+    { to: "/admin/locations", label: "Locations", icon: "map" },
   ];
   const badge = (n?: number) => (n ? <span className="st lil" style={{ marginLeft: "auto" }}>{n}</span> : null);
   return (
@@ -47,12 +50,6 @@ export default function Admin() {
             <Icon name={l.icon} />{l.label}{badge(l.n)}
           </NavLink>
         ))}
-        {me.isSuperadmin && (
-          <>
-            <p className="sec">Super-admin</p>
-            <NavLink to="/admin/locations" className={({ isActive }) => (isActive ? "on" : "")}><Icon name="map" />Locations</NavLink>
-          </>
-        )}
         <Link to="/" style={{ marginTop: 16 }}><Icon name="back" />Back to app</Link>
         <div className="who">
           <Avatar name={me.name} photoUrl={me.photoUrl} size="sm" />
@@ -71,7 +68,7 @@ export default function Admin() {
           </div>
         </div>
         <nav className="links" aria-label="HR admin">
-          {[...links, ...(me.isSuperadmin ? [{ to: "/admin/locations", label: "Locations", icon: "map" as IconName }] : [])].map((l) => (
+          {links.map((l) => (
             <NavLink key={l.to} to={l.to} className={({ isActive }) => (isActive ? "on" : "")}>{l.label}{l.n ? ` · ${l.n}` : ""}</NavLink>
           ))}
         </nav>
@@ -91,7 +88,8 @@ export default function Admin() {
           <Route path="policies" element={<PolicyAdmin />} />
           <Route path="expenses" element={<><Head title="Expenses" sub="Every claim by month and status. Approved claims are waiting for Finance to pay." /><AllClaims /></>} />
           <Route path="badges" element={<BadgeAdmin />} />
-          {me.isSuperadmin && <Route path="locations" element={<Locations />} />}
+          <Route path="attendance" element={<AttendanceAdmin />} />
+          <Route path="locations" element={<Locations />} />
           <Route path="*" element={<Navigate to="/admin/employees" replace />} />
         </Routes>
       </main>

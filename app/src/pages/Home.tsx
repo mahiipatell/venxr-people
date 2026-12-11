@@ -410,6 +410,10 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
     { label: "Leave", n: b.available, of: ` / ${earned}`, pct: earned ? b.available / earned : 0, to: "/leave", bg: "lil" },
     { label: "WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: " / month", pct: wfh ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "sky" },
     ...(female && wh ? [{ label: "Women's health", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "grn" }] : []),
+    // Leave types HR added with their own allowance (e.g. Mental health 2 a year).
+    ...((overview?.types ?? []) as any[]).filter((t) => t.own).map((t) => ({
+      label: t.name, n: t.own.left, of: ` / ${t.own.of}`, pct: t.own.of ? t.own.left / t.own.of : 0, to: "/leave", bg: "lil",
+    })),
   ];
   return (
     <section className="col" style={{ gap: 8 }} aria-label="Leave balance">

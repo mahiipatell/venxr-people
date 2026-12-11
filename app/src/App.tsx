@@ -65,10 +65,20 @@ export default function App() {
   // Finance people who aren't managers still tick money checks and mark expenses paid in Approvals.
   const canApprove = lead || me.isFinance;
 
+  // Profile setup comes first, and can't be skipped: until it's complete, every link leads there.
+  if (me.onboardingStatus !== "complete") {
+    return (
+      <Routes>
+        <Route path="onboarding" element={<Lazy><Onboarding /></Lazy>} />
+        <Route path="*" element={<Navigate to="/onboarding" replace />} />
+      </Routes>
+    );
+  }
+
   return (
     <Routes>
       <Route element={<WithNav />}>
-        <Route index element={me.onboardingStatus === "invited" ? <Navigate to="/onboarding" replace /> : <Home />} />
+        <Route index element={<Home />} />
         <Route path="requests" element={<MyRequests />} />
         <Route path="profile" element={<MyProfile />} />
         <Route path="attendance" element={<MyAttendance />} />

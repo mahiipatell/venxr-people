@@ -1,4 +1,4 @@
-// Locations (design: H08), super-admin only: where people can check in. Drag the pin or use
+// Locations (design: H08), HR and super-admin: where people can check in. Drag the pin or use
 // your current position; the dashed circle is the check-in radius.
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -69,7 +69,7 @@ export function Locations() {
     <>
       <Head
         title="Locations"
-        sub="Where people can check in. Super-admin only."
+        sub="Where people can check in."
         actions={<button className="btn" style={{ width: "auto" }} onClick={() => setSel({ ...BLANK })}><Icon name="plus" />Add location</button>}
       />
       {q.isPending ? <Skeleton h={480} /> : q.error ? <ErrorText error={q.error} /> : (

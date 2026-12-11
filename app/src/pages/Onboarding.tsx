@@ -1,6 +1,6 @@
 // First-login onboarding in 3 steps (design: E02). Step 1 shows HR's details, locked.
 // Step 2: photo, phone, personal email and gender (gender is required by HR).
-// Step 3: emergency contact. "Save and finish later" keeps what's entered.
+// Step 3: emergency contact. Every * field is needed before Next; setup can't be skipped.
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -64,17 +64,15 @@ export default function Onboarding() {
     await save.mutateAsync(false);
     setStep((s) => s + 1);
   }
-  async function later() {
-    await save.mutateAsync(false).catch(() => {});
-    navigate("/", { replace: true });
-  }
   async function finish() {
     await save.mutateAsync(true);
+    await qc.refetchQueries({ queryKey: ["me"] });
     navigate("/", { replace: true });
   }
 
   const step2Ready = Boolean(photo && phone.trim().length >= 7 && gender);
   const step3Ready = ecName.trim().length >= 2 && ecRelation && ecPhone.trim().length >= 7;
+  const missing3 = ecName.trim().length < 2 ? "Add your emergency contact's name to continue" : !ecRelation ? "Choose how they're related to you to continue" : ecPhone.trim().length < 7 ? "Add their phone number to continue" : null;
   const missing2 = !photo ? "Add a profile photo to continue" : phone.trim().length < 7 ? "Add your phone number to continue" : !gender ? "Choose your gender to continue" : null;
 
   return (
@@ -201,8 +199,12 @@ export default function Onboarding() {
             <button className="btn busy" onClick={next} disabled={!step2Ready || save.isPending}>{save.isPending && <Spinner white />}Next: Emergency contact</button>
           </>
         )}
-        {step === 3 && <button className="btn busy" onClick={finish} disabled={!step3Ready || save.isPending}>{save.isPending && <Spinner white />}Finish setup</button>}
-        <button className="lnk" onClick={later}>Save and finish later</button>
+        {step === 3 && (
+          <>
+            {missing3 && <p className="hint"><Icon name="info" size="s" />{missing3}</p>}
+            <button className="btn busy" onClick={finish} disabled={!step3Ready || save.isPending}>{save.isPending && <Spinner white />}Finish setup</button>
+          </>
+        )}
       </div>
     </div>
   );

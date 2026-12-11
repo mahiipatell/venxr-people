@@ -4,14 +4,14 @@
 import { Router } from "express";
 import { decideSchema, rejectSchema, shortDate } from "@venxr/shared";
 import type pg from "pg";
-import { one, query, tx, lockUser } from "../db/pool";
+import { one, pool, query, tx, lockUser } from "../db/pool";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors";
 import { parse } from "../lib/validate";
 import { todayIST } from "../lib/clock";
 import { notify } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
 import { isHR, me, topOfOrg, type AuthUser } from "../middleware/auth";
-import { balanceFor } from "../services/leave";
+import { balanceFor, leaveTypes, quotaLeft } from "../services/leave";
 import { DAY_LABEL, whView } from "./days";
 
 export const approvalsRouter = Router();
@@ -23,7 +23,7 @@ approvalsRouter.get("/", async (req, res) => {
     query(
       `SELECT l.id, 'leave' AS kind, l.user_id AS "userId", u.name AS "userName", u.designation, u.photo_file_id AS "photoId",
               u.joining_date AS "joiningDate", u.probation_end_date AS "probationEndDate",
-              t.name AS "typeName", l.start_date AS "startDate", l.end_date AS "endDate", l.half, l.days, l.reason,
+              t.name AS "typeName", l.leave_type_id AS "leaveTypeId", l.start_date AS "startDate", l.end_date AS "endDate", l.half, l.days, l.reason,
               l.document_id AS "documentId", t.document_after_days AS "documentAfterDays", l.created_at AS "createdAt",
               l.approver_id IS NULL AS "hrQueue",
               (l.created_at AT TIME ZONE 'Asia/Kolkata')::date + 2 AS "documentDueDate"
@@ -51,7 +51,8 @@ approvalsRouter.get("/", async (req, res) => {
       documentNeeded: !documentId && documentAfterDays !== null && l.days > documentAfterDays,
       documentOverdue: !documentId && documentAfterDays !== null && l.days > documentAfterDays && l.documentDueDate < todayIST(),
       // Their balance before this request, so the approver sees what's left after it.
-      balance: (await balanceFor({ id: l.userId, joiningDate, probationEndDate })).balance,
+      // A type with its own allowance shows that allowance instead of the shared balance.
+      ...(await approverBalance(l, joiningDate, probationEndDate)),
     })),
   );
   const dayItems = days.map(({ photoId, ...d }) => ({
@@ -66,6 +67,15 @@ approvalsRouter.get("/", async (req, res) => {
   const items = [...leaveItems, ...dayItems].sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
   res.json({ items });
 });
+
+async function approverBalance(l: any, joiningDate: string, probationEndDate: string | null) {
+  const type = (await leaveTypes(pool, false)).find((t) => t.id === l.leaveTypeId);
+  if (type && type.quotaDays !== null) {
+    const q = await quotaLeft({ id: l.userId, joiningDate, probationEndDate }, type, l.startDate, pool, l.id);
+    return { balance: q.left, balanceWord: `${type.name} ${q.word}` };
+  }
+  return { balance: (await balanceFor({ id: l.userId, joiningDate, probationEndDate })).balance, balanceWord: null };
+}
 
 approvalsRouter.post("/:kind/:id/approve", async (req, res) => {
   const user = me(req);
@@ -165,6 +175,12 @@ async function checkLeaveRequestForApproval(
   const person = { id: req.userId, joiningDate: req.joiningDate, probationEndDate: req.probationEndDate };
   const own = await one<{ days: number; leaveYear: number }>(`SELECT days, leave_year AS "leaveYear" FROM leave_requests WHERE id = $1`, [id], client);
   if (!own) throw notFound();
+  const type = (await leaveTypes(client, false)).find((t) => t.id === req.leaveTypeId);
+  if (type && type.quotaDays !== null) {
+    const q = await quotaLeft(person, type, req.startDate, client, id);
+    if (q.left < own.days - 1e-9) throw conflict("NO_BALANCE", `They have ${q.left} ${type.name} days left ${q.word}, and this needs ${own.days}.`);
+    return;
+  }
   const balance = await balanceFor(person, own.leaveYear, client);
   if (balance.balance < own.days - 1e-9) {
     throw conflict("NO_BALANCE", `They have ${balance.balance} days left, and this needs ${own.days}.`);

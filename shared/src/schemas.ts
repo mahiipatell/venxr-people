@@ -111,9 +111,38 @@ export const balanceAdjustSchema = z.object({
   reason: z.string().trim().min(3).max(300),
 });
 
+export const LEAVE_FREQUENCIES = ["monthly", "quarterly", "half_yearly", "yearly"] as const;
+export const LEAVE_FREQUENCY_LABELS: Record<(typeof LEAVE_FREQUENCIES)[number], string> = {
+  monthly: "Every month",
+  quarterly: "Every quarter (3 months)",
+  half_yearly: "Every half-year (6 months)",
+  yearly: "Every year",
+};
+
+/** A new leave type from HR's configurator. */
+export const leaveTypeCreateSchema = z.object({
+  name: z.string().trim().min(2, "Add a name").max(40),
+  /** Days per period. Leave out to use the shared yearly balance. */
+  quotaDays: z.number().min(0.5).max(365).refine((n) => Number.isInteger(n * 2), "Use whole or half days").nullable().default(null),
+  frequency: z.enum(LEAVE_FREQUENCIES).nullable().default(null),
+  employmentTypes: z.array(z.enum(["full_time", "part_time", "intern", "contract"])).min(1, "Pick at least one employment type"),
+  genders: z.array(z.enum(["female", "male", "non_binary"])).nullable().default(null),
+  afterProbation: z.boolean().default(false),
+  noticeDays: z.number().int().min(0).max(120).default(0),
+  maxDays: z.number().int().min(1).max(365).nullable().default(null),
+  halfDayAllowed: z.boolean().default(false),
+  documentAfterDays: z.number().int().min(1).max(60).nullable().default(null),
+}).refine((v) => (v.quotaDays === null) === (v.frequency === null), { message: "Give both the number of days and how often", path: ["frequency"] });
+
 export const leaveTypeUpdateSchema = z.object({
-  noticeDays: z.number().int().min(0).max(60).optional(),
-  maxDays: z.number().int().min(1).max(60).nullable().optional(),
+  name: z.string().trim().min(2).max(40).optional(),
+  quotaDays: z.number().min(0.5).max(365).refine((n) => Number.isInteger(n * 2), "Use whole or half days").nullable().optional(),
+  frequency: z.enum(LEAVE_FREQUENCIES).nullable().optional(),
+  employmentTypes: z.array(z.enum(["full_time", "part_time", "intern", "contract"])).min(1).optional(),
+  genders: z.array(z.enum(["female", "male", "non_binary"])).nullable().optional(),
+  afterProbation: z.boolean().optional(),
+  noticeDays: z.number().int().min(0).max(120).optional(),
+  maxDays: z.number().int().min(1).max(365).nullable().optional(),
   halfDayAllowed: z.boolean().optional(),
   documentAfterDays: z.number().int().min(1).max(60).nullable().optional(),
   backdateDays: z.number().int().min(0).max(30).optional(),

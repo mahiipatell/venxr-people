@@ -1,8 +1,8 @@
-// Super-admin only: office and client-site locations (geofences) and roles.
+// HR and super-admin: office and client-site locations (geofences). Roles: super-admin only.
 import { Router } from "express";
 import { locationSchema, roleUpdateSchema } from "@venxr/shared";
 import { one, pool, query } from "../db/pool";
-import { badRequest, notFound } from "../lib/errors";
+import { badRequest, forbidden, notFound } from "../lib/errors";
 import { parse } from "../lib/validate";
 import { audit } from "../lib/audit";
 import { me } from "../middleware/auth";
@@ -77,6 +77,7 @@ adminRouter.delete("/locations/:id", async (req, res) => {
 });
 
 adminRouter.patch("/users/:id/role", async (req, res) => {
+  if (me(req).role !== "superadmin") throw forbidden("Only a super-admin can change admin roles.");
   const actor = me(req);
   const { role } = parse(roleUpdateSchema, req.body);
   const before = await one<{ role: string }>("SELECT role FROM users WHERE id = $1", [req.params.id]);

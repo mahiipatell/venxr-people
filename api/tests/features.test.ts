@@ -174,8 +174,8 @@ describe("HR settings", () => {
   it("deletes locations: unused ones go, used ones are hidden, the last office stays", async () => {
     const list = async () => ((await sa.get("/admin/locations")).body.locations as { id: string; name: string; active: boolean; type: string }[]);
     const spare = (await sa.post("/admin/locations", { name: "Old test site", type: "client", address: "", lat: 19, lng: 72.8, radiusM: 100, active: false })).body;
-    expect((await hr.del(`/admin/locations/${spare.id}`)).status).toBe(403);
-    expect((await sa.del(`/admin/locations/${spare.id}`)).status).toBe(200);
+    expect((await emp.del(`/admin/locations/${spare.id}`)).status).toBe(403);
+    expect((await hr.del(`/admin/locations/${spare.id}`)).status).toBe(200); // HR can delete locations now
     expect((await list()).some((l) => l.id === spare.id)).toBe(false);
     expect((await pool.query("SELECT 1 FROM locations WHERE id = $1", [spare.id])).rowCount).toBe(0);
 
@@ -505,5 +505,97 @@ describe("New employee leave: worked out from the joining date, manual only lowe
     const r = await hr.upload("/hr/employees/import?dryRun=1", "file", csv, "c.csv", "text/csv");
     expect(r.body.errors[0]).toMatchObject({ column: "leave_balance_today" });
     expect(r.body.errors[0].fix).toMatch(/4 or less/);
+  });
+});
+
+describe("Leave-type configurator (HR)", () => {
+  let id = "";
+  it("creates a type with its own allowance, for chosen employment types, and people can use it", async () => {
+    const r = await hr.post("/hr/leave-types", {
+      name: "Mental health", quotaDays: 2, frequency: "yearly", employmentTypes: ["full_time", "part_time", "contract"],
+      genders: null, afterProbation: false, noticeDays: 0, maxDays: 2, halfDayAllowed: false,
+    });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ name: "Mental health", quotaDays: 2, frequency: "yearly", employmentTypes: ["full_time", "part_time", "contract"] });
+    id = r.body.id;
+    expect((await hr.post("/hr/leave-types", { name: "mental health", quotaDays: 1, frequency: "monthly", employmentTypes: ["full_time"] })).status).toBe(409);
+
+    const before = (await emp.get("/leave/overview")).body;
+    const mh = before.types.find((t: { id: string }) => t.id === id);
+    expect(mh.own).toMatchObject({ left: 2, of: 2, word: "this year" });
+    const shared = before.balance.available;
+
+    const ok = await emp.post("/leave", { leaveTypeId: id, startDate: "2026-12-28", endDate: "2026-12-29", reason: "Rest days" });
+    expect(ok.status).toBe(201);
+    const after = (await emp.get("/leave/overview")).body;
+    expect(after.types.find((t: { id: string }) => t.id === id).own.left).toBe(0);
+    expect(after.balance.available).toBe(shared); // the shared balance doesn't move
+    const more = await emp.post("/leave/quote", { leaveTypeId: id, startDate: "2027-01-04", endDate: "2027-01-04" });
+    expect(more.status).toBe(400);
+    expect(more.body.message).toMatch(/Mental health/);
+    await emp.post(`/leave/${ok.body.id}/cancel`);
+  });
+
+  it("hides a type from people it isn't for (employment type, gender)", async () => {
+    await pool.query("UPDATE users SET employment_type = 'intern' WHERE id = $1", [ids.emp]);
+    expect((await emp.get("/leave/overview")).body.types.some((t: { id: string }) => t.id === id)).toBe(false);
+    const q = await emp.post("/leave/quote", { leaveTypeId: id, startDate: "2027-01-04", endDate: "2027-01-04" });
+    expect(q.body.code).toBe("NOT_ELIGIBLE");
+    await pool.query("UPDATE users SET employment_type = 'full_time' WHERE id = $1", [ids.emp]);
+    const pat = await hr.post("/hr/leave-types", { name: "Paternity", quotaDays: 10, frequency: "yearly", employmentTypes: ["full_time"], genders: ["male"], noticeDays: 7 });
+    expect(pat.status).toBe(201);
+    expect((await emp.get("/leave/overview")).body.types.some((t: { name: string }) => t.name === "Paternity")).toBe(false); // emp is female
+  });
+
+  it("supports quarterly, half-yearly and monthly allowances, and minimum notice", async () => {
+    const q = await hr.post("/hr/leave-types", { name: "Study", quotaDays: 1.5, frequency: "quarterly", employmentTypes: ["full_time"], noticeDays: 5, halfDayAllowed: true });
+    expect(q.status).toBe(201);
+    const early = await emp.post("/leave/quote", { leaveTypeId: q.body.id, startDate: "2026-12-11", endDate: "2026-12-11" });
+    expect(early.body.code).toBe("NOTICE");
+    const t = (await emp.get("/leave/overview")).body.types.find((x: { id: string }) => x.id === q.body.id);
+    expect(t.own).toMatchObject({ of: 1.5, word: "this quarter", periodEnd: "2026-12-31" });
+    expect((await hr.patch(`/hr/leave-types/${q.body.id}`, { frequency: "half_yearly" })).body.frequency).toBe("half_yearly");
+    expect((await hr.patch(`/hr/leave-types/${q.body.id}`, { quotaDays: null })).status).toBe(400); // days and how often go together
+  });
+
+  it("deletes: an unused type is removed, a used one is hidden but history keeps its name", async () => {
+    const unused = (await hr.post("/hr/leave-types", { name: "Birthday", quotaDays: 1, frequency: "yearly", employmentTypes: ["full_time"] })).body;
+    const d1 = await hr.del(`/hr/leave-types/${unused.id}`);
+    expect(d1.body).toMatchObject({ ok: true, removed: true });
+    expect((await pool.query("SELECT 1 FROM leave_types WHERE id = $1", [unused.id])).rowCount).toBe(0);
+
+    const d2 = await hr.del(`/hr/leave-types/${id}`); // Mental health has a (cancelled) request
+    expect(d2.body).toMatchObject({ ok: true, removed: false });
+    expect((await hr.get("/hr/leave-types")).body.types.some((t: { id: string }) => t.id === id)).toBe(false);
+    expect((await pool.query("SELECT name FROM leave_types WHERE id = $1", [id])).rows[0].name).toBe("Mental health");
+    expect((await emp.del(`/hr/leave-types/${unused.id}`)).status).toBe(403);
+  });
+});
+
+describe("Everyone's attendance for HR and the super-admin", () => {
+  it("lists everyone, with leave and approved WFH, only for HR", async () => {
+    const r = await sa.get(`/team/attendance?date=2026-12-10&all=1`);
+    expect(r.status).toBe(200);
+    expect(r.body.rows.length).toBeGreaterThanOrEqual(4);
+    expect(r.body.rows.some((x: { id: string }) => x.id === ids.sa)).toBe(true); // includes themselves with all=1
+    expect(r.body.rows[0]).toHaveProperty("approvedDay");
+    expect(r.body.rows[0]).toHaveProperty("leaveType");
+    expect((await emp.get(`/team/attendance?date=2026-12-10&all=1`)).status).toBe(403);
+  });
+});
+
+describe("Official policy PDFs", () => {
+  it("imports both PDFs into the Policy centre once, as new versions with searchable text", async () => {
+    const { importOfficialPolicies } = await import("../src/seed/officialPolicies");
+    await importOfficialPolicies(() => {});
+    await importOfficialPolicies(() => {}); // second run changes nothing
+    const leave = (await emp.get("/policies/leave-policy")).body;
+    expect(leave).toMatchObject({ title: "Employee Leave Policy", effectiveFrom: "2026-11-26" });
+    expect(leave.fileUrl).toBeTruthy();
+    const wfh = (await emp.get("/policies/wfh-policy")).body;
+    expect(wfh.title).toBe("Work From Home (WFH) Policy");
+    expect(wfh.versions.filter((v: { title: string }) => v.title === "Work From Home (WFH) Policy")).toHaveLength(1);
+    const found = (await emp.get("/policies?q=Women%20Wellness")).body.policies;
+    expect(found.some((p: { slug: string }) => p.slug === "wfh-policy")).toBe(true);
   });
 });

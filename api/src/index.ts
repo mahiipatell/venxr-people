@@ -33,6 +33,8 @@ const { initSecret } = await import("./lib/tokens");
 await migrate();
 await initSecret();
 await seedBase();
+const { importOfficialPolicies } = await import("./seed/officialPolicies");
+await importOfficialPolicies().catch((err) => console.error("Policy import failed:", (err as Error).message));
 
 const { mailerMode, checkGmail } = await import("./lib/mailer");
 console.log(`Login codes are sent by: ${mailerMode}`);

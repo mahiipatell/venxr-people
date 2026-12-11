@@ -8,6 +8,7 @@ import { useMe } from "../../lib/auth";
 import { ago, clock, hoursMinutes, longYearDate, shortDay, todayIST } from "../../lib/format";
 import { Avatar, ErrorText, Icon, Skeleton, Spinner, Status, cx, useToast } from "../../components/kit";
 import { Head } from "./Admin";
+import { LeaveTypeSheet, allowanceText, whoText, type LeaveTypeRow } from "./LeaveTypes";
 
 const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 
@@ -320,7 +321,7 @@ export function LeavePolicy() {
   const summary = useQuery({ queryKey: ["hr-summary"], queryFn: () => api<any>("/hr/summary") });
   const q = useQuery({ queryKey: ["hr-leave-types"], queryFn: () => api<{ types: any[]; settings: any }>("/hr/leave-types") });
   const holidays = useQuery({ queryKey: ["hr-holidays"], queryFn: () => api<{ holidays: any[] }>("/hr/holidays") });
-  const [editing, setEditing] = useState<any | null>(null);
+  const [editing, setEditing] = useState<LeaveTypeRow | "new" | null>(null);
   const [settings, setSettings] = useState<any | null>(null);
   const [hol, setHol] = useState({ date: "", name: "" });
   const people = summary.data?.active ?? 0;
@@ -328,10 +329,6 @@ export function LeavePolicy() {
     qc.invalidateQueries({ queryKey: ["hr-leave-types"] });
     qc.invalidateQueries({ queryKey: ["leave-overview"] });
   };
-  const saveType = useMutation({
-    mutationFn: (body: any) => api(`/hr/leave-types/${body.id}`, { method: "PATCH", body: { noticeDays: body.noticeDays, maxDays: body.maxDays, halfDayAllowed: body.halfDayAllowed, documentAfterDays: body.documentAfterDays, backdateDays: body.backdateDays, active: body.active } }),
-    onSuccess: () => { refresh(); setEditing(null); toast({ text: "Leave type saved. Applies from the next request." }); },
-  });
   const saveSettings = useMutation({
     mutationFn: () => api("/hr/leave-settings", { method: "PATCH", body: { monthlyCredit: Number(settings.monthlyCredit), probationCredit: Number(settings.probationCredit), carryOverMax: Number(settings.carryOverMax) } }),
     onSuccess: () => { refresh(); setSettings(null); toast({ text: "Balance rules saved" }); },
@@ -339,60 +336,36 @@ export function LeavePolicy() {
   const addHoliday = useMutation({ mutationFn: () => api("/hr/holidays", { body: hol }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["hr-holidays"] }); refresh(); setHol({ date: "", name: "" }); } });
   const delHoliday = useMutation({ mutationFn: (date: string) => api(`/hr/holidays/${date}`, { method: "DELETE" }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["hr-holidays"] }); refresh(); } });
 
-  const original = editing ? q.data?.types.find((t) => t.id === editing.id) : null;
-  const changes: string[] = [];
-  if (editing && original) {
-    if (editing.noticeDays !== original.noticeDays) changes.push(`${original.name} notice from ${original.noticeDays} to ${editing.noticeDays} days`);
-    if (editing.maxDays !== original.maxDays) changes.push(`max per request from ${original.maxDays ?? "no limit"} to ${editing.maxDays ?? "no limit"}`);
-    if (editing.documentAfterDays !== original.documentAfterDays) changes.push(`certificate after ${editing.documentAfterDays ?? "never"} days`);
-    if (editing.halfDayAllowed !== original.halfDayAllowed) changes.push(`half days ${editing.halfDayAllowed ? "on" : "off"}`);
-    if (editing.active !== original.active) changes.push(editing.active ? "turning it on" : "turning it off");
-  }
-  const num = (v: string, nullable: boolean) => (v === "" && nullable ? null : Math.max(0, Math.floor(Number(v) || 0)));
-  const cell = (k: string, nullable = false, min = 0) => (
-    <span className="col" style={{ gap: 0 }}>
-      <input className="in" style={{ minHeight: 40, width: 88 }} inputMode="numeric" aria-label={k} value={editing[k] ?? ""} placeholder={nullable ? "None" : undefined} onChange={(e) => setEditing({ ...editing, [k]: e.target.value === "" && nullable ? null : Math.max(min, num(e.target.value, false) as number) })} />
-      {original && editing[k] !== original[k] && <span className="s">was {original[k] ?? "none"}</span>}
-    </span>
-  );
-
   return (
     <>
-      <Head title="Leave policy" sub={`Applies to all ${people} active employees. Changes apply from the next request.`} />
+      <Head
+        title="Leave policy"
+        sub={`Leave types for all ${people} active employees. Add, change or delete them here; changes apply from the next request.`}
+        actions={<button className="btn sm" style={{ width: "auto" }} onClick={() => setEditing("new")}><Icon name="plus" size="s" />New leave type</button>}
+      />
       {q.isPending ? <Skeleton h={300} /> : q.error ? <ErrorText error={q.error} /> : (
         <>
           <div className="tw">
             <table className="t">
-              <thead><tr><th>Leave type</th><th>Notice days</th><th>Backdate days</th><th>Max per request</th><th>Half day</th><th>Certificate after</th><th>Active</th><th><span className="sr">Action</span></th></tr></thead>
+              <thead><tr><th>Leave type</th><th>How many days</th><th>Who can take it</th><th>Notice</th><th>Max per request</th><th>Half day</th><th>Status</th><th><span className="sr">Action</span></th></tr></thead>
               <tbody>
-                {q.data.types.map((t) => {
-                  const row = editing?.id === t.id ? editing : t;
-                  const on = editing?.id === t.id;
-                  return (
-                    <tr key={t.id} className={on ? "editing" : ""}>
-                      <td className="b">{t.name}</td>
-                      <td>{on ? cell("noticeDays") : t.noticeDays || "None"}</td>
-                      <td>{on ? cell("backdateDays") : t.backdateDays || "None"}</td>
-                      <td>{on ? cell("maxDays", true, 1) : t.maxDays ?? "No limit"}</td>
-                      <td><button className={cx("tog", !row.halfDayAllowed && "offt")} aria-label="Half day allowed" aria-pressed={row.halfDayAllowed} disabled={!on} onClick={() => setEditing({ ...editing, halfDayAllowed: !editing.halfDayAllowed })} /></td>
-                      <td>{on ? cell("documentAfterDays", true, 1) : t.documentAfterDays ? `${t.documentAfterDays} days` : "Never"}</td>
-                      <td><button className={cx("tog", !row.active && "offt")} aria-label="Active" aria-pressed={row.active} disabled={!on} onClick={() => setEditing({ ...editing, active: !editing.active })} /></td>
-                      <td>{on ? <Status tone="wait">Editing</Status> : <button className="ib" style={{ color: "var(--navy)" }} aria-label={`Edit ${t.name}`} disabled={Boolean(editing)} onClick={() => setEditing({ ...t })}><Icon name="edit" /></button>}</td>
-                    </tr>
-                  );
-                })}
+                {(q.data.types as LeaveTypeRow[]).map((t) => (
+                  <tr key={t.id} style={{ cursor: "pointer" }} onClick={() => setEditing(t)}>
+                    <td className="b">{t.name}</td>
+                    <td>{allowanceText(t)}</td>
+                    <td>{whoText(t)}</td>
+                    <td className="nw">{t.noticeDays ? `${t.noticeDays} days` : "None"}</td>
+                    <td>{t.maxDays ?? "No limit"}</td>
+                    <td>{t.halfDayAllowed ? "Yes" : "No"}</td>
+                    <td>{t.active ? <Status tone="ok">On</Status> : <Status tone="wait">Off</Status>}</td>
+                    <td><button className="ib" style={{ color: "var(--navy)" }} aria-label={`Edit ${t.name}`} onClick={(e) => { e.stopPropagation(); setEditing(t); }}><Icon name="edit" /></button></td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
-          <p className="hint"><Icon name="info" size="s" />Turn a leave type off instead of deleting it. Past requests keep their type.</p>
-          {editing && (
-            <section className="panel" style={{ background: "var(--amber-bg)", borderColor: "var(--amber)" }}>
-              <h2 className="t3 r8"><Icon name="warn" />Check before you save</h2>
-              <p className="p">{changes.length ? `Changing ${changes.join(", ")} affects the leave form for ${people} employees.` : "No changes yet."} Existing requests don't change.</p>
-              <ErrorText error={saveType.error} />
-              <div className="r8"><button className="btn sm" style={{ width: "auto" }} disabled={!changes.length || saveType.isPending} onClick={() => saveType.mutate(editing)}>Save change</button><button className="btn sm sec" style={{ width: "auto" }} onClick={() => setEditing(null)}>Discard</button></div>
-            </section>
-          )}
+          <p className="hint"><Icon name="info" size="s" />Tap a leave type to change or delete it. Deleting one that people have used hides it; past requests keep its name.</p>
+          {editing && <LeaveTypeSheet type={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
 
           <div className="grid2">
             <section className="panel">

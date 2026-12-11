@@ -116,21 +116,36 @@ teamRouter.get("/attendance", async (req, res) => {
   const ids = await scope(user);
   const date = isDate(req.query.date) ? req.query.date : todayIST();
   const rows = await query(
-    `SELECT u.id, u.name, u.designation, u.department,
+    `SELECT u.id, u.name, u.designation, u.department, u.employee_code AS "employeeCode",
             min(a.in_at) AS "firstIn", max(a.out_at) AS "lastOut",
             coalesce(sum(a.minutes), 0)::int AS minutes,
             bool_or(a.status = 'open') AS "openNow", bool_or(a.status = 'incomplete') AS incomplete,
             bool_or(a.status = 'corrected') AS corrected,
             array_remove(array_agg(DISTINCT a.mode), NULL) AS modes,
-            array_remove(array_agg(DISTINCT l.name), NULL) AS locations
+            array_remove(array_agg(DISTINCT l.name), NULL) AS locations,
+            max(dr.kind) AS "dayKind", max(lv.type_name) AS "leaveType", max(lv.half) AS "leaveHalf"
      FROM users u
      LEFT JOIN attendance_sessions a ON a.user_id = u.id AND a.work_date = $1
      LEFT JOIN locations l ON l.id = a.location_id
-     WHERE u.status = 'active' AND u.id <> $2 AND ($3::uuid[] IS NULL OR u.id = ANY($3::uuid[]))
+     LEFT JOIN LATERAL (
+       SELECT kind FROM day_requests WHERE user_id = u.id AND date = $1 AND status = 'approved' LIMIT 1
+     ) dr ON true
+     LEFT JOIN LATERAL (
+       SELECT t.name AS type_name, r.half FROM leave_requests r JOIN leave_types t ON t.id = r.leave_type_id
+       WHERE r.user_id = u.id AND r.status = 'approved' AND $1 BETWEEN r.start_date AND r.end_date LIMIT 1
+     ) lv ON true
+     WHERE u.status = 'active' AND ($4 OR u.id <> $2) AND ($3::uuid[] IS NULL OR u.id = ANY($3::uuid[]))
      GROUP BY u.id ORDER BY u.name`,
-    [date, user.id, ids],
+    [date, user.id, ids, req.query.all === "1" && isHR(user)],
   );
-  res.json({ date, rows });
+  // Women's health days read as plain WFH here, like everywhere else in Team.
+  res.json({
+    date,
+    rows: rows.map(({ dayKind, ...r }) => ({
+      ...r,
+      approvedDay: dayKind ? (dayKind === "on_duty" ? "on_duty" : "wfh") : null,
+    })),
+  });
 });
 
 /**

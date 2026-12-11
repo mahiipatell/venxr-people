@@ -19,6 +19,8 @@ export interface LeaveType {
   halfDayAllowed: boolean;
   documentAfterDays: number | null;
   backdateDays: number;
+  /** Set when the type has its own allowance instead of the shared balance. */
+  own?: { left: number; used: number; of: number; word: string; periodEnd: string } | null;
 }
 export interface Overview {
   today: string;
@@ -138,7 +140,12 @@ function LeaveForm({ overview }: { overview: Overview }) {
             ))}
           </div>
           <p className="hint">
-            {overview.balance.available} {overview.balance.available === 1 ? "day" : "days"} available. {types.length > 1 ? `${types.map((t) => t.name).join(" and ")} share one balance.` : ""}
+            {type?.own
+              ? `${type.own.left} of ${type.own.of} ${type.name} ${type.own.of === 1 ? "day" : "days"} left ${type.own.word}. Unused days don't carry over.`
+              : (() => {
+                  const shared = types.filter((t) => !t.own);
+                  return `${overview.balance.available} ${overview.balance.available === 1 ? "day" : "days"} available.${shared.length > 1 ? ` ${shared.map((t) => t.name).join(" and ")} share one balance.` : ""}`;
+                })()}
           </p>
         </section>
 

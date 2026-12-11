@@ -17,6 +17,7 @@ export interface AuthUser {
   gender: Gender | null;
   joiningDate: string;
   probationEndDate: string | null;
+  employmentType?: string | null;
   onboardingStatus: string;
 }
 
@@ -30,7 +31,7 @@ declare global {
 }
 
 export const USER_COLUMNS = `id, email, name, role, manager_id AS "managerId", gender,
-  joining_date AS "joiningDate", probation_end_date AS "probationEndDate",
+  joining_date AS "joiningDate", probation_end_date AS "probationEndDate", employment_type AS "employmentType",
   onboarding_status AS "onboardingStatus"`;
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction) {

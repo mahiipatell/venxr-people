@@ -162,7 +162,7 @@ export default function Approvals() {
                     {item.kind === "leave" ? `${item.typeName} leave · ${item.half !== "none" ? "half day" : days(item.days)}` : `${item.label} · ${days(item.dates.length)}`}
                   </p>
                   <p className="s">{item.kind === "leave" ? dayRange(item.startDate, item.endDate) : dayList(item.dates)}</p>
-                  {item.kind === "leave" && <p className="s">Balance {item.balance} left · {Math.round((item.balance - item.days) * 10) / 10} after this</p>}
+                  {item.kind === "leave" && <p className="s">{item.balanceWord ? `${item.balanceWord}: ` : "Balance "}{item.balance} left · {Math.round((item.balance - item.days) * 10) / 10} after this</p>}
                 </div>
                 {item.reason && <blockquote className="quote">“{item.reason}”</blockquote>}
                 {item.reasonHidden && <p className="s r8"><Icon name="shield" size="s" />The reason stays private.</p>}

@@ -140,16 +140,21 @@ function AttendanceView() {
             <button className="btn sm sec" style={{ width: "auto" }} onClick={() => setExporting(true)}><Icon name="download" size="s" />Export CSV</button>
           </div>
           {rows.slice(0, limit).map((r) => {
-            const where = r.modes.includes("wfh") ? "WFH" : r.modes.includes("on_duty") ? "On duty" : r.modes.includes("client") ? "Client site" : r.modes.length ? "Office" : null;
+            const onLeave = r.leaveType && (!r.firstIn || (r.leaveHalf && r.leaveHalf !== "none"));
+            const where = onLeave
+              ? (r.leaveHalf && r.leaveHalf !== "none" ? "Half-day leave" : "On leave")
+              : r.modes.includes("wfh") || (!r.modes.length && r.approvedDay === "wfh") ? "WFH"
+              : r.modes.includes("on_duty") || (!r.modes.length && r.approvedDay === "on_duty") ? "On duty"
+              : r.modes.includes("client") ? "Client site" : r.modes.length ? "Office" : null;
             return (
               <div key={r.id} className="row" style={{ gap: 8, minHeight: 56, borderTop: "1px solid var(--lavender)", paddingTop: 8 }}>
                 <div className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
                   <span className="p b">{r.name}</span>
                   <span className="s">
-                    {r.firstIn ? `${clock(r.firstIn)} to ${r.openNow ? "now" : r.incomplete ? "no check-out" : clock(r.lastOut)} · ${r.incomplete ? "0 min" : hoursMinutes(r.minutes)}` : "No check-in"}
+                    {r.firstIn ? `${clock(r.firstIn)} to ${r.openNow ? "now" : r.incomplete ? "no check-out" : clock(r.lastOut)} · ${r.incomplete ? "0 min" : hoursMinutes(r.minutes)}` : r.leaveType ? `${r.leaveType} leave` : r.approvedDay ? "No check-in yet" : "No check-in"}
                   </span>
                 </div>
-                {r.incomplete ? <Status tone="bad">Incomplete</Status> : r.corrected ? <Status tone="ok">Corrected</Status> : where ? <Status tone={where === "WFH" || where === "On duty" ? "nav" : "ok"}>{where}</Status> : null}
+                {r.incomplete ? <Status tone="bad">Incomplete</Status> : r.corrected ? <Status tone="ok">Corrected</Status> : where ? <Status tone={where === "WFH" || where === "On duty" ? "nav" : where.includes("leave") ? "lil" : "ok"}>{where}</Status> : null}
               </div>
             );
           })}
