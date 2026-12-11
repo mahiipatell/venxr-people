@@ -313,7 +313,7 @@ export default function Home() {
           <div className="row" style={{ gap: 8 }}>
             <Link to="/attendance" className="lnk" style={{ fontSize: 12 }}>My attendance</Link>
             <span className="s">·</span>
-            <Link to="/policies" className="lnk" style={{ fontSize: 12 }}>HR policies</Link>
+            <Link to="/company/policies" className="lnk" style={{ fontSize: 12 }}>HR policies</Link>
           </div>
         )}
       </main>

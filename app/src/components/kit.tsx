@@ -1,7 +1,7 @@
 // The Venxr People component kit, built from Sahil's design canvas. Screens are assembled
 // from these pieces, so the look lives in one place (this file and styles/design.css).
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, fileUrl } from "../lib/api";
 import { useMe } from "../lib/auth";
@@ -55,6 +55,7 @@ const PATHS: Record<string, ReactNode> = {
   edit: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   search: <><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></>,
+  award: <><circle cx="12" cy="9" r="6" /><path d="M8.5 14 7 22l5-3 5 3-1.5-8" /></>,
   flag: <path d="M5 21V4M5 4h11l-2 4 2 4H5" />,
   sliders: <><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" /><circle cx="15" cy="6" r="2" /><circle cx="9" cy="12" r="2" /><circle cx="17" cy="18" r="2" /></>,
   map: <><path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5z" /><path d="M9 4v13.5M15 6.5V20" /></>,
@@ -187,7 +188,7 @@ export function Bell() {
   );
 }
 
-export function TopBar({ title, sub, hi, lead, back, right, bell = true }: { title: ReactNode; sub?: ReactNode; hi?: ReactNode; lead?: ReactNode; back?: boolean | string | (() => void); right?: ReactNode; bell?: boolean }) {
+export function TopBar({ title, sub, hi, lead, back, right, bell = !back }: { title: ReactNode; sub?: ReactNode; hi?: ReactNode; lead?: ReactNode; back?: boolean | string | (() => void); right?: ReactNode; bell?: boolean }) {
   const navigate = useNavigate();
   return (
     <header className="top">
@@ -210,8 +211,16 @@ export function TopBar({ title, sub, hi, lead, back, right, bell = true }: { tit
 
 // Bottom navigation (design: E15/M05): employees get Requests, Attendance and Company; managers
 // and HR get Approvals, Team and Company.
+// Pages that belong to a tab (design: a colleague's profile keeps Company lit, My goals keeps Profile lit).
+const SECTION: Record<string, string[]> = {
+  "/company": ["/people", "/org", "/badges", "/policies"],
+  "/profile": ["/goals", "/expenses"],
+  "/team": ["/reviews"],
+};
+
 export function BottomNav() {
   const me = useMe();
+  const { pathname } = useLocation();
   const approvals = useQuery({
     queryKey: ["approvals"],
     queryFn: () => api<{ items: any[] }>("/approvals"),
@@ -242,7 +251,7 @@ export function BottomNav() {
   return (
     <nav className="nav" aria-label="Main">
       {items.map((it) => (
-        <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => (isActive ? "on" : "")}>
+        <NavLink key={it.to} to={it.to} end={it.end} className={({ isActive }) => (isActive || (SECTION[it.to] ?? []).some((pre) => pathname === pre || pathname.startsWith(`${pre}/`)) ? "on" : "")}>
           <span className="pl"><Icon name={it.icon} /></span>
           {it.label}
           {it.badge ? <span className="dot" aria-label={`${it.badge} waiting`}>{it.badge}</span> : null}

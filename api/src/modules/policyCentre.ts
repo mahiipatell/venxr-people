@@ -54,13 +54,14 @@ async function loadPolicy(slug: string, viewerId: string, includeHidden: boolean
   if (!p || (!p.active && !includeHidden)) throw notFound("That policy doesn't exist.");
   const versions = await query(
     `SELECT v.version, v.title, v.effective_from AS "effectiveFrom", v.created_at AS "createdAt", v.file_id IS NOT NULL AS "hasPdf",
-            u.name AS "byName"
+            v.change_note AS "changeNote", u.name AS "byName"
      FROM policy_versions v LEFT JOIN users u ON u.id = v.created_by
      WHERE v.policy_id = $1 ORDER BY v.version DESC`,
     [p.id],
   );
   const { fileId, id, ...rest } = p;
-  return { id, ...rest, fileUrl: fileUrl(fileId), versions };
+  const changeNote = (versions as any[]).find((v) => v.version === rest.version)?.changeNote ?? "";
+  return { id, ...rest, fileUrl: fileUrl(fileId), versions, changeNote };
 }
 
 policiesRouter.get("/:slug", async (req, res) => {
@@ -192,9 +193,9 @@ hrPoliciesRouter.post("/policies/:slug/versions", upload.single("file"), async (
       [current.id, input.title, input.category, input.effectiveFrom, version, input.body, pdf.fileId, pdf.text, actor.id],
     );
     await client.query(
-      `INSERT INTO policy_versions (policy_id, version, title, category, effective_from, body, file_id, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [current.id, version, input.title, input.category, input.effectiveFrom, input.body, pdf.fileId, actor.id],
+      `INSERT INTO policy_versions (policy_id, version, title, category, effective_from, body, file_id, created_by, change_note)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [current.id, version, input.title, input.category, input.effectiveFrom, input.body, pdf.fileId, actor.id, input.note ?? ""],
     );
     await audit(actor.id, "new_version", "policy", current.id, { version: current.version }, { version, note: input.note }, client);
   });

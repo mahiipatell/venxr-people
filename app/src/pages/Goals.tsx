@@ -8,33 +8,41 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { ago, longYearDate } from "../lib/format";
+import { longYearDate } from "../lib/format";
+
+const weekdayDate = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 import { Avatar, Banner, EmptyState, ErrorState, ErrorText, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
 
 type Goal = { id: string; ownerId: string; title: string; description: string; weight: number; progress: number; status: "draft" | "agreed"; lastUpdate: string | null; updatedAt: string };
 type GoalsData = { goals: Goal[]; totalWeight: number; allAgreed: boolean };
 
-function GoalCard({ g, onUpdate, onEdit }: { g: Goal; onUpdate?: () => void; onEdit?: () => void }) {
-  return (
-    <article className="card" style={{ gap: 8 }}>
-      <div className="row sp" style={{ alignItems: "flex-start" }}>
-        <h3 className="t3" style={{ fontWeight: 700, flex: 1 }}>{g.title}</h3>
-        <Status tone="nav">{g.weight}%</Status>
+function GoalCard({ g, onOpen }: { g: Goal; onOpen?: () => void }) {
+  const body = (
+    <>
+      <div className="row sp" style={{ alignItems: "flex-start", width: "100%" }}>
+        <h3 className="t3" style={{ fontWeight: 700, flex: 1, textAlign: "left" }}>{g.title}</h3>
+        <span className="st nv">{g.weight}%</span>
       </div>
-      {g.description && <p className="s">{g.description}</p>}
-      <div className="bar" role="progressbar" aria-valuenow={g.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progress" style={{ height: 8, background: "var(--lavender)" }}>
+      <div className="bar" role="progressbar" aria-valuenow={g.progress} aria-valuemin={0} aria-valuemax={100} aria-label="Progress" style={{ height: 8, background: "var(--wash)", width: "100%" }}>
         <span style={{ width: `${g.progress}%`, background: "var(--navy)" }} />
       </div>
-      <div className="row sp">
-        <p className="s">{g.progress}% · {g.lastUpdate ? `updated ${ago(g.lastUpdate)}` : "no updates yet"} · {g.status === "agreed" ? "Agreed" : "Draft"}</p>
-        <div className="r8">
-          {onEdit && <button className="lnk" style={{ fontSize: 12 }} onClick={onEdit}>Edit</button>}
-          {onUpdate && <button className="lnk" style={{ fontSize: 12 }} onClick={onUpdate}>Update</button>}
-        </div>
-      </div>
-    </article>
+      <p className="s" style={{ textAlign: "left", width: "100%" }}>
+        {g.progress}% · {g.lastUpdate ? `updated ${dayMonth(g.lastUpdate)}` : "no updates yet"}{g.status === "draft" ? " · waiting to be agreed" : ""}
+      </p>
+    </>
+  );
+  return onOpen ? (
+    <button className="card goal" style={{ gap: 8 }} onClick={onOpen} aria-label={`${g.title}, ${g.weight}%, ${g.progress}% done. Update progress`}>{body}</button>
+  ) : (
+    <article className="card" style={{ gap: 8 }}>{body}</article>
   );
 }
+
+const dayMonth = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Asia/Kolkata" });
+const monthSpan = (from: string, to: string) => {
+  const m = (d: string, y: boolean) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", ...(y ? { year: "numeric" } : {}), timeZone: "UTC" });
+  return `${m(from, false)} to ${m(to, true)}`;
+};
 
 function GoalSheet({ ownerId, goal, left, onClose }: { ownerId?: string; goal?: Goal; left: number; onClose: () => void }) {
   const qc = useQueryClient();
@@ -68,7 +76,7 @@ function GoalSheet({ ownerId, goal, left, onClose }: { ownerId?: string; goal?: 
   );
 }
 
-function ProgressSheet({ g, onClose }: { g: Goal; onClose: () => void }) {
+function ProgressSheet({ g, onClose, onEdit }: { g: Goal; onClose: () => void; onEdit?: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const [p, setP] = useState(g.progress);
@@ -77,20 +85,24 @@ function ProgressSheet({ g, onClose }: { g: Goal; onClose: () => void }) {
     mutationFn: () => api(`/performance/goals/${g.id}/progress`, { body: { progress: p, note: note.trim() } }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["goals"] }); toast({ text: `Progress saved: ${p}%` }); onClose(); },
   });
-  const choices = [...new Set([0, 10, 25, 40, 50, 60, 75, 90, 100, g.progress])].sort((a, b) => a - b);
+  const steps = [0, 10, 20, 25, 30, 40, 50, 60, 75, 80, 90, 100];
+  const below = steps.filter((x) => x < g.progress).pop();
+  const choices = steps.filter((x) => x > g.progress).slice(0, 4).concat(below !== undefined ? [below] : []).concat(g.progress === 100 ? [100] : []);
+  const shownChoices = [...new Set(choices.length >= 4 ? choices : steps.slice(-5))].sort((a, b) => a - b);
   return (
     <Sheet title="Update progress" onClose={onClose}>
       <p className="p b">{g.title}</p>
       <div className="f">
         <p className="fl">How far along?</p>
         <div className="r8 wrap" role="radiogroup">
-          {choices.map((c) => <button key={c} role="radio" aria-checked={p === c} className={cx("chip", p === c && "sel")} onClick={() => setP(c)}>{c}%</button>)}
+          {shownChoices.map((c) => <button key={c} role="radio" aria-checked={p === c} className={cx("chip", p === c && "sel")} onClick={() => setP(c)}>{c}%</button>)}
         </div>
         <p className="hint">Was {g.progress}%</p>
       </div>
       <Field label="What changed?" htmlFor="pg-n"><textarea id="pg-n" className="in" maxLength={500} value={note} placeholder="Buttons, chips and cards done. Tables next." onChange={(e) => setNote(e.target.value)} /></Field>
       <ErrorText error={save.error} />
-      <button className="btn" disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? <Spinner white /> : null}Save progress</button>
+      <button className="btn" disabled={save.isPending || (p === g.progress && !note.trim())} onClick={() => save.mutate()}>{save.isPending ? <Spinner white /> : null}Save progress</button>
+      {onEdit && <button className="lnk" style={{ alignSelf: "center" }} onClick={onEdit}>Edit goal or weight</button>}
     </Sheet>
   );
 }
@@ -98,6 +110,7 @@ function ProgressSheet({ g, onClose }: { g: Goal; onClose: () => void }) {
 /** /goals: my goals (E12). */
 export function MyGoals() {
   const q = useQuery({ queryKey: ["goals", "mine"], queryFn: () => api<GoalsData & { appraisal: any; managerName: string | null }>("/performance/goals/mine") });
+  const subParts = q.data ? [q.data.allAgreed && q.data.managerName ? `Agreed with ${q.data.managerName.split(" ")[0]}` : q.data.managerName ? `With ${q.data.managerName.split(" ")[0]}` : null, q.data.appraisal?.periodStart ? monthSpan(q.data.appraisal.periodStart, q.data.appraisal.periodEnd) : null].filter(Boolean) : [];
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Goal | null>(null);
   const [updating, setUpdating] = useState<Goal | null>(null);
@@ -105,28 +118,30 @@ export function MyGoals() {
   const left = d ? 100 - d.totalWeight : 0;
   return (
     <>
-      <TopBar title="My goals" sub={d?.managerName ? `Agreed with ${d.managerName}` : "Goals and reviews"} back />
+      <TopBar title="My goals" sub={subParts.length ? subParts.join(" · ") : "Goals and reviews"} back />
       <main className="bd pb">
         {q.isPending ? <Skeleton h={240} /> : q.error ? <ErrorState title="Couldn't load your goals" onRetry={() => q.refetch()} /> : (
           <>
             {d!.appraisal && (
-              <div className="card" style={{ flexDirection: "row", alignItems: "center", gap: 16, background: "var(--lilac-soft, #E4DEFF)", boxShadow: "none" }}>
+              <div className="card" style={{ flexDirection: "row", alignItems: "center", gap: 16, background: "var(--lil-bg)", boxShadow: "none" }}>
                 <span className="sq" style={{ background: "#fff" }}><Icon name="star" /></span>
                 <p className="p" style={{ flex: 1 }}>
                   <span className="b">{d!.appraisal.cycleName} review {d!.appraisal.cycleStatus === "closed" ? "is complete" : "is open"}.</span>{" "}
-                  {d!.appraisal.status === "self" ? `Self-review due ${longYearDate(d!.appraisal.selfDue)}.` : d!.appraisal.status === "manager" ? "Sent. Waiting for your manager." : d!.appraisal.cycleStatus === "closed" ? "Your rating is ready." : "Rated. HR closes the cycle next."}
+                  {d!.appraisal.status === "self" ? `Self-review due ${weekdayDate(d!.appraisal.selfDue)}.` : d!.appraisal.status === "manager" ? "Sent. Waiting for your manager." : d!.appraisal.cycleStatus === "closed" ? "Your rating is ready." : "Rated. HR closes the cycle next."}
                 </p>
               </div>
             )}
             {d!.goals.length === 0 ? (
               <EmptyState icon="target" title="No goals yet" body="Add your goals or KRAs with a weight each; together they make 100%. Your manager agrees them." />
             ) : (
-              d!.goals.map((g) => <GoalCard key={g.id} g={g} onUpdate={() => setUpdating(g)} onEdit={() => setEditing(g)} />)
+              d!.goals.map((g) => <GoalCard key={g.id} g={g} onOpen={() => setUpdating(g)} />)
             )}
-            <p className={d!.totalWeight === 100 ? "hint" : "errt"}>
-              <Icon name={d!.totalWeight === 100 ? "check" : "info"} size="s" />
-              Weights add up to {d!.totalWeight}%{d!.totalWeight === 100 ? (d!.allAgreed ? " · agreed" : " · waiting for your manager to agree") : ` · ${left}% left to plan`}
-            </p>
+            {d!.goals.length > 0 && d!.totalWeight !== 100 && (
+              <p className="errt"><Icon name="info" size="s" />Weights add up to {d!.totalWeight}% · {left}% left to plan</p>
+            )}
+            {d!.goals.length > 0 && d!.totalWeight === 100 && !d!.allAgreed && (
+              <p className="hint"><Icon name="info" size="s" />Waiting for {d!.managerName?.split(" ")[0] ?? "your manager"} to agree these goals</p>
+            )}
             {left > 0 && <button className="btn sec" onClick={() => setAdding(true)}><Icon name="plus" />Add a goal</button>}
             {d!.appraisal && (
               <Link to={`/reviews/${d!.appraisal.id}`} className="btn">
@@ -138,7 +153,7 @@ export function MyGoals() {
       </main>
       {adding && <GoalSheet left={left} onClose={() => setAdding(false)} />}
       {editing && <GoalSheet goal={editing} left={left + editing.weight} onClose={() => setEditing(null)} />}
-      {updating && <ProgressSheet g={updating} onClose={() => setUpdating(null)} />}
+      {updating && <ProgressSheet g={updating} onClose={() => setUpdating(null)} onEdit={() => { setEditing(updating); setUpdating(null); }} />}
     </>
   );
 }
@@ -164,7 +179,7 @@ export function PersonGoals() {
         {q.isPending ? <Skeleton h={240} /> : q.error ? <ErrorState title="Couldn't load goals" onRetry={() => q.refetch()} /> : (
           <>
             {d!.goals.length === 0 && <EmptyState icon="target" title="No goals yet" body="Add their goals with weights that make 100%, then agree them." />}
-            {d!.goals.map((g) => <GoalCard key={g.id} g={g} onEdit={d!.isDirectManager ? () => setEditing(g) : undefined} />)}
+            {d!.goals.map((g) => <GoalCard key={g.id} g={g} onOpen={d!.isDirectManager ? () => setEditing(g) : undefined} />)}
             <p className={d!.totalWeight === 100 ? "hint" : "errt"}><Icon name="info" size="s" />Weights add up to {d!.totalWeight}%{d!.allAgreed ? " · agreed" : ""}</p>
             {d!.isDirectManager && left > 0 && <button className="btn sec" onClick={() => setAdding(true)}><Icon name="plus" />Add a goal</button>}
             {d!.isDirectManager && d!.goals.length > 0 && !d!.allAgreed && (

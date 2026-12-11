@@ -10,7 +10,7 @@ import { formWithFile, shrinkImage } from "../lib/image";
 import { longYearDate } from "../lib/format";
 import { useThemePref, type ThemePref } from "../lib/theme";
 import { BadgeShelf, GiveSheet } from "./Badges";
-import { Avatar, Banner, EmptyState, ErrorState, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
+import { Avatar, Banner, EmptyState, ErrorState, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast , type IconName } from "../components/kit";
 
 const RELATIONS = ["Parent", "Spouse", "Sibling", "Friend", "Other"];
 
@@ -79,11 +79,11 @@ export default function MyProfile() {
         <nav className="list" aria-label="More">
           {me.isHR && <MenuLink to="/admin" icon="sliders" label="HR admin" sub="Employees, onboarding, leave policy" />}
           {(me.isManager || me.isHR) && <MenuLink to="/attendance" icon="clock" label="My attendance" />}
-          <MenuLink to="/people" icon="users" label="People" sub="Find anyone, see the org chart" />
+          <MenuLink to="/company" icon="users" label="People" sub="Find anyone, see the org chart" />
           <MenuLink to="/badges" icon="star" label="Badges" sub="Recognition from across Venxr" />
           <MenuLink to="/expenses" icon="wallet" label="Expenses" sub="Claim money back, track payment" />
           {me.isFinance && !me.isManager && !me.isHR && <MenuLink to="/approvals" icon="inbox" label="Approvals" sub="Money checks and expenses to pay" />}
-          <MenuLink to="/policies" icon="book" label="HR policies" />
+          <MenuLink to="/company/policies" icon="book" label="HR policies" />
         </nav>
         <button className="btn sec" onClick={() => signOut()}><Icon name="logout" />Sign out</button>
       </main>
@@ -275,61 +275,89 @@ export function People() {
   );
 }
 
+const TODAY: Record<string, { t: string; tone: "ok" | "nv" | "lil" }> = {
+  in_office: { t: "In office today", tone: "ok" },
+  wfh: { t: "Working from home today", tone: "nv" },
+  on_duty: { t: "On duty today", tone: "nv" },
+  on_leave: { t: "On leave today", tone: "lil" },
+};
+
+/** A colleague's profile (design E10): who they are, who they report to, their team and badges. */
 export function Person() {
   const { id } = useParams();
   const viewer = useMe();
   const [giving, setGiving] = useState(false);
+  const [allTeam, setAllTeam] = useState(false);
   const q = useQuery({ queryKey: ["person", id], queryFn: () => api<any>(`/people/${id}`) });
+  const badges = useQuery({ queryKey: ["badges", "of", id], queryFn: () => api<{ items: any[] }>(`/badges/of/${id}`) });
   const p = q.data;
+  const team: any[] = p?.team?.people ?? [];
+  // Two of the same badge show once.
+  const shelf = [...new Map((badges.data?.items ?? []).map((b) => [b.badgeName, b])).values()];
   return (
     <>
       <TopBar title={p?.name ?? "Profile"} back />
-      <main className="bd">
+      <main className="bd pb">
         {q.isPending ? (
           <Skeleton h={240} />
         ) : q.error ? (
           <ErrorState title="Couldn't load this profile" onRetry={() => q.refetch()} />
         ) : (
           <>
-            <section className="center" style={{ gap: 8 }}>
-              <Avatar name={p.name} photoUrl={p.photoUrl} size="lg" />
-              <h2 className="t2">{p.name}</h2>
-              <p className="s">{p.designation} · {p.employeeCode}</p>
-            </section>
-            {p.chain?.length > 0 && (
-              <nav className="r8 wrap" aria-label="Reporting line" style={{ justifyContent: "center", gap: "4px 8px" }}>
-                {p.chain.map((c: any) => (
-                  <Fragment key={c.id}><Link to={`/people/${c.id}`} className="lnk" style={{ fontSize: 13 }}>{c.name}</Link><span className="s">›</span></Fragment>
-                ))}
-                <span className="s b">{p.name.split(" ")[0]}</span>
-              </nav>
-            )}
-            <section className="card" style={{ padding: 16, gap: 0 }}>
-              <Row label="Work email" value={<a href={`mailto:${p.email}`}>{p.email}</a>} />
-              <Row label="Department" value={p.department} />
-              <Row label="Reporting manager" value={p.managerName ?? "None"} />
-              {p.phone && <Row label="Phone" value={<a href={`tel:${p.phone}`}>{p.phone}</a>} />}
-              <Row label="Joined" value={longYearDate(p.joiningDate)} last />
-            </section>
-            {p.reports?.length > 0 && (
-              <section className="col" style={{ gap: 8 }}>
-                <h3 className="t3">Reports to {p.name.split(" ")[0]} · {p.reports.length}</h3>
-                <div className="list">
-                  {p.reports.map((r: any) => (
-                    <Link key={r.id} to={`/people/${r.id}`} className="li" style={{ padding: "8px 16px" }}>
-                      <Avatar name={r.name} photoUrl={r.photoUrl} size="sm" />
-                      <span className="col" style={{ gap: 0 }}>
-                        <span className="p b">{r.name}</span>
-                        <span className="s">{r.designation}</span>
-                      </span>
-                    </Link>
-                  ))}
+            <div className="row" style={{ gap: 16 }}>
+              <Avatar name={p.name} photoUrl={p.photoUrl} size="lg" tint="l3" />
+              <div className="col" style={{ gap: 8, minWidth: 0 }}>
+                <div>
+                  <h2 className="t2">{p.name}</h2>
+                  <p className="s">{[p.designation, p.department].filter(Boolean).join(" · ")}</p>
                 </div>
+                {p.today && TODAY[p.today] && <span className={`st ${TODAY[p.today].tone}`} style={{ alignSelf: "flex-start" }}>{TODAY[p.today].t}</span>}
+              </div>
+            </div>
+            <section className="card" style={{ gap: 0 }}>
+              <div className="drow"><span className="s">Reports to</span><span className="p b">{p.managerId ? <Link to={`/people/${p.managerId}`} className="lnk">{p.managerName}</Link> : "No one"}</span></div>
+              <div className="drow"><span className="s">Joined</span><span className="p b">{longYearDate(p.joiningDate)}</span></div>
+              <div className="drow"><span className="s">Work email</span><span className="p b"><a href={`mailto:${p.email}`} style={{ color: "inherit", textDecoration: "none" }}>{p.email}</a></span></div>
+              {p.phone && <div className="drow"><span className="s">Phone</span><span className="p b"><a href={`tel:${p.phone}`} style={{ color: "inherit", textDecoration: "none" }}>{p.phone}</a></span></div>}
+            </section>
+            {team.length > 0 && (
+              <section className="card" style={{ gap: 8 }}>
+                <div className="row sp">
+                  <h3 className="t3" style={{ fontWeight: 700 }}>{p.team.kind === "reports" ? "Team" : "Teammates"} · {team.length}</h3>
+                  <button className="lnk" onClick={() => setAllTeam(!allTeam)}>{allTeam ? "Show less" : "See all"}</button>
+                </div>
+                {allTeam ? (
+                  <div className="col" style={{ gap: 0 }}>
+                    {team.map((r) => (
+                      <Link key={r.id} to={`/people/${r.id}`} className="row" style={{ gap: 16, minHeight: 56, textDecoration: "none", color: "inherit" }}>
+                        <Avatar name={r.name} photoUrl={r.photoUrl} size="sm" />
+                        <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}><span className="p b ell">{r.name}</span><span className="s ell">{r.designation}</span></span>
+                        <Icon name="next" size="s" />
+                      </Link>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="r8" style={{ flexWrap: "wrap" }}>
+                    {team.slice(0, 6).map((r) => (
+                      <Link key={r.id} to={`/people/${r.id}`} aria-label={r.name} title={r.name} style={{ textDecoration: "none" }}><Avatar name={r.name} photoUrl={r.photoUrl} /></Link>
+                    ))}
+                    {team.length > 6 && <span className="s">+{team.length - 6}</span>}
+                  </div>
+                )}
               </section>
             )}
-            <BadgeShelf userId={p.id} name={p.name} />
+            <section className="card" style={{ gap: 8 }}>
+              <h3 className="t3" style={{ fontWeight: 700 }}>Badges · {badges.data?.items.length ?? 0}</h3>
+              {shelf.length > 0 ? (
+                <div className="r8 wrap">
+                  {shelf.map((b) => <span key={b.id} className="bchip" title={b.citation ?? undefined}><Icon name={(b.icon || "award") as IconName} size="s" />{b.badgeName}</span>)}
+                </div>
+              ) : (
+                <p className="s">No badges yet.</p>
+              )}
+            </section>
             {p.id !== viewer.id && (
-              <button className="btn sec" onClick={() => setGiving(true)}><Icon name="star" />{viewer.isHR || viewer.isManager ? "Give a badge" : "Nominate for a badge"}</button>
+              <button className="btn sec" onClick={() => setGiving(true)}><Icon name="award" size="s" />{viewer.isHR || viewer.isManager ? "Give a badge" : "Nominate for a badge"}</button>
             )}
           </>
         )}

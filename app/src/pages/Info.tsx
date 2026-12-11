@@ -124,6 +124,7 @@ export function PolicyDetail() {
   const { slug, version } = useParams();
   const qc = useQueryClient();
   const toast = useToast();
+  const [showVersions, setShowVersions] = useState(false);
   const current = useQuery({ queryKey: ["policy", slug], queryFn: () => api<any>(`/policies/${slug}`) });
   const old = useQuery({ queryKey: ["policy", slug, "v", version], queryFn: () => api<any>(`/policies/${slug}/versions/${version}`), enabled: Boolean(version) });
   const ack = useMutation({
@@ -139,17 +140,22 @@ export function PolicyDetail() {
   const shown = isOld ? old.data : c;
   const loading = current.isPending || (isOld && old.isPending);
   const error = current.error ?? (isOld ? old.error : null);
+  const earlier = (c?.versions ?? []).filter((v: any) => v.version !== c?.version);
   return (
     <>
-      <TopBar title={c?.title ?? "Policy"} sub={shown ? `Version ${shown.version} · in effect from ${longYearDate(shown.effectiveFrom)}` : undefined} back />
+      <TopBar title={c?.title ?? "Policy"} sub={shown ? `v${shown.version} · from ${longYearDate(shown.effectiveFrom)}` : undefined} back />
       <main className="bd">
         {loading ? <Skeleton h={320} /> : error ? <ErrorState title="Couldn't load this policy" onRetry={() => { current.refetch(); old.refetch(); }} /> : (
           <>
-            {isOld && (
+            {isOld ? (
               <Banner tone="warn" icon="info">
-                <p className="p"><span className="b">This is an old version ({shown.version}).</span> <Link className="lnk" to={`/policies/${slug}`}>Read the current one (version {c.version})</Link></p>
+                <p className="p"><span className="b">This is an old version (v{shown.version}).</span> <Link className="lnk" to={`/policies/${slug}`}>Read the current one (v{c.version})</Link></p>
               </Banner>
-            )}
+            ) : c.version > 1 && c.changeNote ? (
+              <Banner tone="info" icon="info" role="status">
+                <p className="p"><span className="b">New in v{c.version}:</span> {c.changeNote}</p>
+              </Banner>
+            ) : null}
             {shown.body && (
               <article className="card md">
                 <Markdown text={shown.body} />
@@ -160,32 +166,41 @@ export function PolicyDetail() {
                 <PdfView url={shown.fileUrl} title={c.title} />
               </Suspense>
             )}
-            {!isOld && (
-              c.ackedAt ? (
-                <p className="r8 s" style={{ justifyContent: "center", color: "var(--green-ink, #035E46)" }}><Icon name="check" size="s" />You confirmed you read version {c.version} on {longYearDate(String(c.ackedAt).slice(0, 10))}.</p>
-              ) : (
-                <button className="btn" disabled={ack.isPending} onClick={() => ack.mutate()}>{ack.isPending ? <Spinner white /> : <Icon name="check" />}I have read this</button>
-              )
+            {(earlier.length > 0 || shown.fileUrl) && (
+              <div className="row sp">
+                {earlier.length > 0 ? (
+                  <button className="lnk" aria-expanded={showVersions} onClick={() => setShowVersions(!showVersions)}>Earlier versions ({earlier.length})</button>
+                ) : <span />}
+                {shown.fileUrl && (
+                  <a className="btn sm sec" href={shown.fileUrl} target="_blank" rel="noreferrer" download><Icon name="download" size="s" />PDF</a>
+                )}
+              </div>
             )}
-            {c.versions?.length > 1 && (
-              <section className="col" style={{ gap: 8 }}>
-                <h2 className="t3">All versions</h2>
-                <div className="list">
-                  {c.versions.map((v: any) => (
-                    <Link key={v.version} to={v.version === c.version ? `/policies/${slug}` : `/policies/${slug}/v/${v.version}`} className="li" style={{ padding: "8px 16px" }}>
-                      <span className="col" style={{ gap: 0, flex: 1 }}>
-                        <span className="p b">Version {v.version}{v.version === c.version ? " · current" : ""}</span>
-                        <span className="s">In effect from {longYearDate(v.effectiveFrom)}{v.byName ? ` · uploaded by ${v.byName}` : ""}</span>
-                      </span>
-                      <Icon name="next" />
-                    </Link>
-                  ))}
-                </div>
-              </section>
+            {showVersions && (
+              <div className="list">
+                {c.versions.map((v: any) => (
+                  <Link key={v.version} to={v.version === c.version ? `/policies/${slug}` : `/policies/${slug}/v/${v.version}`} className="li" style={{ padding: "8px 16px" }}>
+                    <span className="col" style={{ gap: 0, flex: 1 }}>
+                      <span className="p b">v{v.version}{v.version === c.version ? " · current" : ""}</span>
+                      <span className="s">From {longYearDate(v.effectiveFrom)}{v.changeNote ? ` · ${v.changeNote}` : ""}</span>
+                    </span>
+                    <Icon name="next" size="s" />
+                  </Link>
+                ))}
+              </div>
             )}
           </>
         )}
       </main>
+      {c && !isOld && !loading && !error && (
+        <div className="foot">
+          {c.ackedAt ? (
+            <p className="r8 s" style={{ justifyContent: "center", color: "var(--green-ink, #035E46)", minHeight: 40 }}><Icon name="check" size="s" />You confirmed you read v{c.version} on {longYearDate(String(c.ackedAt).slice(0, 10))}.</p>
+          ) : (
+            <button className="btn" disabled={ack.isPending} onClick={() => ack.mutate()}>{ack.isPending ? <Spinner white /> : null}I have read this</button>
+          )}
+        </div>
+      )}
     </>
   );
 }

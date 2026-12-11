@@ -11,6 +11,8 @@ import { hasDirectReports } from "../lib/hierarchy";
 import { isHR, me } from "../middleware/auth";
 import { saveUpload } from "./files";
 import { LOCATION_CONSENT_VERSION } from "./attendance";
+import { todayIST } from "../lib/clock";
+import { isWednesday, weekOf } from "../lib/wfhPolicy";
 
 export const meRouter = Router();
 export const peopleRouter = Router();
@@ -160,13 +162,47 @@ peopleRouter.get("/:id", async (req, res) => {
      ) SELECT id, name, designation FROM up ORDER BY depth DESC`,
     [req.params.id],
   );
+  // "Team": the people who report to them, or, if no one does, the people who share their manager.
+  const peers = reports.length > 0 || !profile.managerId
+    ? []
+    : await query(
+        `SELECT id, name, designation, photo_file_id AS "photoId" FROM users WHERE manager_id = $1 AND status = 'active' AND id <> $2 ORDER BY name`,
+        [profile.managerId, req.params.id],
+      );
   const canSeePrivate = viewer.id === profile.id || isHR(viewer);
   const result: Record<string, unknown> = { ...profile };
   if (!canSeePrivate) for (const f of PRIVATE_FIELDS) delete result[f];
   result.chain = chain;
   result.reports = reports.map(({ photoId, ...r }) => ({ ...r, photoUrl: photoId ? signFileLink(photoId) : null }));
+  result.team = reports.length > 0
+    ? { kind: "reports", people: result.reports }
+    : { kind: "peers", people: peers.map(({ photoId, ...r }: any) => ({ ...r, photoUrl: photoId ? signFileLink(photoId) : null })) };
+  result.today = await todayStatus(String(req.params.id));
   res.json(result);
 });
+
+/**
+ * Where a colleague is today, for their profile (design E10: "In office today"). Never says
+ * which leave or WFH kind: Women Wellness and leave types stay private.
+ */
+async function todayStatus(userId: string): Promise<"in_office" | "wfh" | "on_duty" | "on_leave" | null> {
+  const today = todayIST();
+  const r = await one<{ modes: string[] | null; dayKind: string | null; leaveHalf: string | null; holiday: boolean; swapped: boolean }>(
+    `SELECT (SELECT array_agg(DISTINCT mode) FROM attendance_sessions WHERE user_id = $1 AND work_date = $2) AS modes,
+            (SELECT kind FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved' LIMIT 1) AS "dayKind",
+            (SELECT half FROM leave_requests WHERE user_id = $1 AND status = 'approved' AND $2 BETWEEN start_date AND end_date LIMIT 1) AS "leaveHalf",
+            EXISTS (SELECT 1 FROM holidays WHERE date = $2) AS holiday,
+            EXISTS (SELECT 1 FROM day_requests WHERE user_id = $1 AND kind = 'wed_swap' AND status = 'approved' AND date BETWEEN $3 AND $4) AS swapped`,
+    [userId, today, weekOf(today).monday, weekOf(today).friday],
+  );
+  if (!r) return null;
+  const modes = r.modes ?? [];
+  if (modes.includes("office") || modes.includes("client")) return "in_office";
+  if (modes.includes("on_duty") || r.dayKind === "on_duty") return "on_duty";
+  if (r.leaveHalf === "none") return "on_leave";
+  if (modes.includes("wfh") || (r.dayKind && r.dayKind !== "wed_swap") || (isWednesday(today) && !r.holiday && !r.swapped)) return "wfh";
+  return null;
+}
 
 function stripUndefined<T extends object>(o: T): Partial<T> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;

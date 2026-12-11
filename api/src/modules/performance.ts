@@ -65,7 +65,7 @@ const GOAL_COLS = `g.id, g.owner_id AS "ownerId", g.title, g.description, g.weig
 async function goalsOf(ownerId: string) {
   const goals = await query<any>(
     `SELECT ${GOAL_COLS}, (SELECT max(at) FROM goal_updates WHERE goal_id = g.id) AS "lastUpdate"
-     FROM goals g LEFT JOIN users ab ON ab.id = g.agreed_by WHERE g.owner_id = $1 ORDER BY g.created_at`,
+     FROM goals g LEFT JOIN users ab ON ab.id = g.agreed_by WHERE g.owner_id = $1 ORDER BY g.created_at, g.weight DESC, g.title`,
     [ownerId],
   );
   const total = goals.reduce((s, g) => s + g.weight, 0);
@@ -79,7 +79,8 @@ performanceRouter.get("/goals/mine", async (req, res) => {
   const [g, appraisal, manager] = await Promise.all([
     goalsOf(user.id),
     one(
-      `SELECT a.id, a.status, c.name AS "cycleName", c.self_due AS "selfDue", c.manager_due AS "managerDue", c.status AS "cycleStatus"
+      `SELECT a.id, a.status, c.name AS "cycleName", c.self_due AS "selfDue", c.manager_due AS "managerDue", c.status AS "cycleStatus",
+              c.period_start AS "periodStart", c.period_end AS "periodEnd"
        FROM appraisals a JOIN appraisal_cycles c ON c.id = a.cycle_id
        WHERE a.employee_id = $1 AND c.status IN ('open', 'closed') ORDER BY c.opened_at DESC LIMIT 1`,
       [user.id],

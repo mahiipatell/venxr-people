@@ -14,7 +14,6 @@ const MissedCheckout = lazy(() => import("./pages/Missed"));
 const MyRequests = lazy(() => import("./pages/Requests"));
 const MyAttendance = lazy(() => import("./pages/Attendance"));
 const MyProfile = lazy(() => import("./pages/Profile"));
-const People = lazy(() => import("./pages/Profile").then((m) => ({ default: m.People })));
 const Person = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Person })));
 const OrgChart = lazy(() => import("./pages/Org"));
 const Badges = lazy(() => import("./pages/Badges"));
@@ -26,7 +25,6 @@ const PersonGoals = lazy(() => import("./pages/Goals").then((m) => ({ default: m
 const TeamReviews = lazy(() => import("./pages/Goals").then((m) => ({ default: m.TeamReviews })));
 const ReviewDetail = lazy(() => import("./pages/Goals").then((m) => ({ default: m.ReviewDetail })));
 const Notifications = lazy(() => import("./pages/Info").then((m) => ({ default: m.Notifications })));
-const Policies = lazy(() => import("./pages/Info").then((m) => ({ default: m.Policies })));
 const PolicyDetail = lazy(() => import("./pages/Info").then((m) => ({ default: m.PolicyDetail })));
 const Approvals = lazy(() => import("./pages/Approvals"));
 const Team = lazy(() => import("./pages/Team"));
@@ -90,24 +88,24 @@ export default function App() {
         <Route path="attendance" element={<MyAttendance />} />
         {canApprove && <Route path="approvals" element={<Approvals />} />}
         {lead && <Route path="team/:tab?" element={<Team />} />}
-        <Route path="company" element={<Company />} />
+        <Route path="company/:tab?" element={<Company />} />
+        <Route path="people/:id" element={<Person />} />
+        <Route path="goals" element={<MyGoals />} />
+        <Route path="goals/:userId" element={<PersonGoals />} />
       </Route>
       <Route element={<Plain />}>
         <Route path="leave" element={<ApplyLeave />} />
-        <Route path="goals" element={<MyGoals />} />
-        <Route path="goals/:userId" element={<PersonGoals />} />
         <Route path="reviews/:id" element={<ReviewDetail />} />
         {lead && <Route path="team/reviews" element={<TeamReviews />} />}
         <Route path="how-to-start" element={<HowToStart />} />
         <Route path="wfh" element={<RequestWfh />} />
         <Route path="missed/:id" element={<MissedCheckout />} />
         <Route path="notifications" element={<Notifications />} />
-        <Route path="people" element={<People />} />
-        <Route path="people/:id" element={<Person />} />
+        <Route path="people" element={<Navigate to="/company" replace />} />
         <Route path="org" element={<OrgChart />} />
         <Route path="badges" element={<Badges />} />
         <Route path="expenses" element={<Expenses />} />
-        <Route path="policies" element={<Policies />} />
+        <Route path="policies" element={<Navigate to="/company/policies" replace />} />
         <Route path="policies/:slug" element={<PolicyDetail />} />
         <Route path="policies/:slug/v/:version" element={<PolicyDetail />} />
       </Route>

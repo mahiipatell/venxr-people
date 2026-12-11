@@ -78,8 +78,7 @@ function SideMenu({ onClose }: { onClose: () => void }) {
             <p className="dsec">Shortcuts</p>
             <Row to="/goals" icon="target" label="My goals" />
             <Row to="/expenses" icon="receipt" label="My expenses" />
-            <Row to="/policies" icon="file" label="Policies" right={unread > 0 ? <span className="st lil">{unread} new</span> : undefined} />
-            <Row to="/requests" icon="list" label="My requests" />
+            <Row to="/company/policies" icon="file" label="Policies" right={unread > 0 ? <span className="st lil">{unread} new</span> : undefined} />
             {lead && <Row to="/team/reviews" icon="star" label="Team goals and reviews" />}
             {me.isHR && <Row to="/admin" icon="shield" label="HR admin" />}
           </div>
