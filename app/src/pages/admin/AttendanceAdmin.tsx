@@ -100,6 +100,7 @@ export function AttendanceAdmin() {
                   <Link to={`/admin/attendance/${r.id}`} className="p b lnk">{r.name}</Link>
                   <span className="s">{r.employeeCode} · {r.department}</span>
                   <span className="s">In {times(r)} · Out {outTime(r)} · {worked(r)}</span>
+                  <Link to={`/admin/attendance/${r.id}`} className="btn sm sec" style={{ alignSelf: "flex-start", marginTop: 4 }}>View more<Icon name="next" size="s" /></Link>
                 </span>
                 <Status tone={r.incomplete ? "bad" : s.tone}>{r.incomplete ? "Incomplete" : s.label}</Status>
               </div>
@@ -109,7 +110,7 @@ export function AttendanceAdmin() {
           <div className="tw emp">
             <table className="t">
               <thead>
-                <tr><th>Name</th><th>Department</th><th>Status</th><th>Check in</th><th>Check out</th><th>Worked</th><th>Where</th></tr>
+                <tr><th>Name</th><th>Department</th><th>Status</th><th>Check in</th><th>Check out</th><th>Worked</th><th>Where</th><th>Time log</th></tr>
               </thead>
               <tbody>
                 {shown.map(({ r, s }) => (
@@ -121,9 +122,10 @@ export function AttendanceAdmin() {
                     <td className="nw">{outTime(r)}</td>
                     <td className="nw">{worked(r)}</td>
                     <td>{r.locations.join(", ") || (r.modes.includes("wfh") ? "Home" : "–")}</td>
+                    <td className="nw"><Link to={`/admin/attendance/${r.id}`} className="btn sm sec">View more<Icon name="next" size="s" /></Link></td>
                   </tr>
                 ))}
-                {shown.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 40 }} className="muted">No one matches.</td></tr>}
+                {shown.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", padding: 40 }} className="muted">No one matches.</td></tr>}
               </tbody>
             </table>
           </div>
