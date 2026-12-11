@@ -8,7 +8,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useToast } from "./kit";
 
-const EVERY_MS = 60_000;
+const EVERY_MS = 30_000;
+/** The last result, for the "Live location" line on Home. */
+export type LiveStatus = { at: number; outsideM?: number; accuracy?: number; locationName?: string; why?: string; error?: string };
+export let liveStatus: LiveStatus | null = null;
+const publish = (s: LiveStatus) => { liveStatus = s; window.dispatchEvent(new Event("venxr-live")); };
 const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>("BackgroundGeolocation");
 const istHour = () => Number(new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 13));
 
@@ -47,7 +51,7 @@ export default function LiveTracker() {
             if (err || !loc || Date.now() - lastSent < EVERY_MS) return;
             lastSent = Date.now();
             api<{ action: string; locationName?: string }>("/attendance/ping", { body: { lat: loc.latitude, lng: loc.longitude, accuracy: Math.round(loc.accuracy) } })
-              .then(onResult)
+              .then((r: any) => { publish({ at: Date.now(), outsideM: r.outsideM, accuracy: r.accuracy, locationName: r.locationName, why: r.why }); onResult(r); })
               .catch(() => undefined);
           },
         );
@@ -78,14 +82,15 @@ export default function LiveTracker() {
       try {
         // Only when location is already allowed: never pop a permission prompt from here.
         const perm = await navigator.permissions?.query({ name: "geolocation" as PermissionName }).catch(() => null);
-        if (perm && perm.state !== "granted") return;
+        if (perm && perm.state === "denied") { publish({ at: Date.now(), error: "Location is blocked for this app" }); return; }
         busy = true;
         const pos = await new Promise<GeolocationPosition>((ok, fail) =>
           navigator.geolocation.getCurrentPosition(ok, fail, { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 }),
         );
-        const r = await api<{ action: string; locationName?: string }>("/attendance/ping", {
+        const r = await api<{ action: string; locationName?: string; outsideM?: number; accuracy?: number; why?: string }>("/attendance/ping", {
           body: { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: Math.round(pos.coords.accuracy) },
         });
+        publish({ at: Date.now(), outsideM: r.outsideM, accuracy: r.accuracy ?? Math.round(pos.coords.accuracy), locationName: r.locationName, why: r.why });
         if (r.action !== "none") {
           for (const k of ["today", "attendance-today", "history"]) qc.invalidateQueries({ queryKey: [k] });
           qc.invalidateQueries();
@@ -100,13 +105,14 @@ export default function LiveTracker() {
             wide: true,
           });
         }
-      } catch {
+      } catch (e) {
         // No GPS, offline or server busy: try again next time.
+        publish({ at: Date.now(), error: (e as { code?: number })?.code === 1 ? "Location is blocked for this app" : "Couldn't read location" });
       } finally {
         busy = false;
       }
     };
-    const first = setTimeout(tick, 15_000);
+    const first = setTimeout(tick, 1500);
     const id = setInterval(tick, EVERY_MS);
     const onVisible = () => document.visibilityState === "visible" && tick();
     document.addEventListener("visibilitychange", onVisible);

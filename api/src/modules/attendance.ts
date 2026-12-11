@@ -253,9 +253,13 @@ attendanceRouter.post("/check-in", async (req, res) => {
 attendanceRouter.post("/ping", async (req, res) => {
   const user = me(req);
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng), accuracy = Number(req.body?.accuracy ?? 9999);
-  const none = (why: string) => res.json({ action: "none", why });
+  let info: Record<string, unknown> = {};
+  const none = (why: string) => {
+    console.log(`ping ${user.id.slice(0, 8)} none:${why}`, JSON.stringify(info));
+    return res.json({ action: "none", why, ...info });
+  };
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return none("bad_position");
-  if (!(accuracy <= MAX_GPS_ACCURACY_M)) return none("weak_gps");
+  if (!(accuracy <= 150)) return none("weak_gps");
   const hour = Number(new Date(+now() + 330 * 60_000).toISOString().slice(11, 13));
   if (hour < 8 || hour >= 20) return none("outside_hours");
   const today = todayIST();
@@ -264,7 +268,8 @@ attendanceRouter.post("/ping", async (req, res) => {
   );
   if (!locations.length) return none("no_locations");
   const near = locations.map((l) => ({ ...l, out: metresOutside(lat, lng, l) })).sort((a, b) => a.out - b.out)[0]!;
-  const margin = Math.min(accuracy, 50);
+  const margin = Math.min(accuracy, 20);
+  info = { outsideM: Math.round(near.out), accuracy: Math.round(accuracy), locationName: near.name };
   const open = await one<{ id: string; mode: string; pausedAt: Date | null }>(
     `SELECT id, mode, paused_at AS "pausedAt" FROM attendance_sessions WHERE user_id = $1 AND status = 'open'`,
     [user.id],
@@ -292,7 +297,8 @@ attendanceRouter.post("/ping", async (req, res) => {
       if ((err as { code?: string }).code === "23505") return none("already_in");
       throw err;
     }
-    return res.json({ action: "checked_in", locationName: near.name });
+    console.log(`ping ${user.id.slice(0, 8)} checked_in`, JSON.stringify(info));
+    return res.json({ action: "checked_in", ...info });
   }
   if (open.mode !== "office" && open.mode !== "client") return none("not_in_office");
   if (!open.pausedAt && near.out > margin) {
@@ -300,8 +306,9 @@ attendanceRouter.post("/ping", async (req, res) => {
     const r = await pool.query(`UPDATE attendance_sessions SET paused_at = $2 WHERE id = $1 AND paused_at IS NULL`, [open.id, t]);
     if (r.rowCount) await query(`INSERT INTO attendance_pauses (session_id, started_at, lat, lng) VALUES ($1, $2, $3, $4)`, [open.id, t, lat, lng]);
     // Left after the shift ended: that's the end of the day.
-    if (await autoCheckOut(open.id)) return res.json({ action: "checked_out", locationName: near.name });
-    return res.json({ action: "paused", locationName: near.name });
+    if (await autoCheckOut(open.id)) return res.json({ action: "checked_out", ...info });
+    console.log(`ping ${user.id.slice(0, 8)} paused`, JSON.stringify(info));
+    return res.json({ action: "paused", ...info });
   }
   if (open.pausedAt && near.out === 0) {
     // Back inside: resume, and add this pause to the total.
@@ -314,7 +321,8 @@ attendanceRouter.post("/ping", async (req, res) => {
       `UPDATE attendance_sessions SET paused_at = NULL, paused_minutes = (SELECT COALESCE(sum(minutes), 0) FROM attendance_pauses WHERE session_id = $1) WHERE id = $1`,
       [open.id],
     );
-    return res.json({ action: "resumed", locationName: near.name });
+    console.log(`ping ${user.id.slice(0, 8)} resumed`, JSON.stringify(info));
+    return res.json({ action: "resumed", ...info });
   }
   none(open.pausedAt ? "still_out" : "still_in");
 });

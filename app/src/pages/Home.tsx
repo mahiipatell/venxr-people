@@ -2,6 +2,7 @@
 // Location is read only at the tap; the server decides whether it's inside the geofence.
 import { leaveName } from "@venxr/shared/src/leave";
 import { MenuButton } from "../components/SideMenu";
+import { liveStatus, type LiveStatus } from "../components/LiveTracker";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -234,6 +235,7 @@ export default function Home() {
                   <Icon name="check" size="s" />
                   Checked in at {clock(data.open.inAt)} · {data.open.locationName?.replace(/ office$/, "") ?? MODE_LABEL[data.open.mode]}
                 </p>
+                {(data.open.mode === "office" || data.open.mode === "client") && <LiveLine />}
                 {data.open.pausedAt && <OutsideTimer since={data.open.pausedAt} offset={offset} />}
                 {(data.open.pausedAt || pausedTotal > 0) && <PauseLog sessionId={data.open.id} pausedAt={data.open.pausedAt ?? null} totalMinutes={pausedTotal} />}
               </>
@@ -499,4 +501,25 @@ function PauseLog({ sessionId, pausedAt, totalMinutes }: { sessionId: string; pa
       ))}
     </div>
   );
+}
+
+/** "Live location: inside Venxr Pune office · 5:58 PM" so people can see tracking working. */
+function LiveLine() {
+  const [s, setS] = useState<LiveStatus | null>(liveStatus);
+  useEffect(() => {
+    const on = () => setS(liveStatus ? { ...liveStatus } : null);
+    window.addEventListener("venxr-live", on);
+    return () => window.removeEventListener("venxr-live", on);
+  }, []);
+  const t = s ? new Date(s.at).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "";
+  const text = !s
+    ? "Live location: checking…"
+    : s.error
+      ? `Live location: ${s.error}. Allow location to pause and resume automatically.`
+      : s.outsideM === undefined
+        ? `Live location: ${s.why === "outside_hours" ? "off (8 AM to 8 PM only)" : s.why === "weak_gps" ? `weak GPS (±${s.accuracy} m), waiting for a better signal` : "on"} · ${t}`
+        : s.outsideM === 0
+          ? `Live location: inside ${s.locationName ?? "the office"} · ±${s.accuracy} m · ${t}`
+          : `Live location: ${s.outsideM} m outside ${s.locationName ?? "the office"} · ±${s.accuracy} m · ${t}`;
+  return <p className="s r8" style={{ justifyContent: "center", textAlign: "center" }}><Icon name="pin" size="s" />{text}</p>;
 }
