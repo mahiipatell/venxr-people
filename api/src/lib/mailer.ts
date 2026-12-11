@@ -30,7 +30,6 @@ export const mailerMode = gmailApi ? "gmail-api" : config.BREVO_API_KEY ? "brevo
 
 // Gmail API: swap the long-lived refresh token for a 1-hour access token, cached.
 let gmailToken: { value: string; until: number } | null = null;
-let gmailAddress: string | null = null;
 async function gmailAccessToken(): Promise<string> {
   if (gmailToken && gmailToken.until > Date.now() + 60_000) return gmailToken.value;
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -72,11 +71,11 @@ const b64url = (s: string | Buffer) => Buffer.from(s).toString("base64").replace
 const mimeWord = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString("base64")}?=`);
 
 /** A plain RFC 5322 message with text and HTML parts. Exported for tests. */
-export function buildMime(from: string, to: string, toName: string, subject: string, text: string, html: string): string {
+export function buildMime(from: string | null, to: string, toName: string, subject: string, text: string, html: string): string {
   const boundary = `vp_${Math.random().toString(36).slice(2)}`;
   const nameSafe = (n: string) => mimeWord(n.replace(/["\\\r\n]/g, ""));
   return [
-    `From: "${nameSafe(config.MAIL_FROM_NAME)}" <${from}>`,
+    ...(from ? [`From: "${nameSafe(config.MAIL_FROM_NAME)}" <${from}>`] : []),
     `To: "${nameSafe(toName)}" <${to}>`,
     `Subject: ${mimeWord(subject)}`,
     "MIME-Version: 1.0",
@@ -99,18 +98,12 @@ export function buildMime(from: string, to: string, toName: string, subject: str
 
 async function sendWithGmail(to: string, name: string, subject: string, text: string, html: string) {
   const token = await gmailAccessToken();
-  if (!gmailAddress) {
-    const p = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", {
-      headers: { authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
-    });
-    if (!p.ok) throw new Error(`Gmail profile ${p.status}: ${(await p.text()).slice(0, 200)}`);
-    gmailAddress = ((await p.json()) as { emailAddress: string }).emailAddress;
-  }
+  // The gmail.send permission can't look up the account's own address, so it comes from
+  // GMAIL_SENDER. Without it the From line is left out and Gmail fills in the account address.
   const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ raw: b64url(buildMime(gmailAddress, to, name, subject, text, html)) }),
+    body: JSON.stringify({ raw: b64url(buildMime(config.GMAIL_SENDER || null, to, name, subject, text, html)) }),
     signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
   });
   if (res.status === 401) gmailToken = null;

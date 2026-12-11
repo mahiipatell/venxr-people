@@ -390,6 +390,8 @@ describe("Gmail API email format", () => {
     const { buildMime } = await import("../src/lib/mailer");
     const m = buildMime("venxr.people@gmail.com", "rohan@venxr.tech", 'Rohan "R" Gupta', "Code · 123456", "Hi — 123456", "<b>123456</b>");
     expect(m).toContain('From: "Venxr People" <venxr.people@gmail.com>');
+    // Without a sender address the From line is left for Gmail to fill in.
+    expect(buildMime(null, "rohan@venxr.tech", "Rohan", "s", "t", "h")).not.toMatch(/^From:/m);
     expect(m).toContain('To: "Rohan R Gupta" <rohan@venxr.tech>');
     expect(m).toMatch(/Subject: =\?UTF-8\?B\?.+\?=/);
     expect(m.split("\r\n").filter((l) => l.startsWith("Content-Type: text/"))).toHaveLength(2);

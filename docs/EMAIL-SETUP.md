@@ -22,6 +22,7 @@ Takes about 10 minutes. You need only a Gmail account.
     - `GMAIL_CLIENT_ID` = the Client ID
     - `GMAIL_CLIENT_SECRET` = the Client secret
     - `GMAIL_REFRESH_TOKEN` = the Refresh token
+    - `GMAIL_SENDER` = the sending Gmail address (so emails show "Venxr People" as the sender)
 12. **Test:** open the app, enter a @venxr.tech email, tap **Email me a code**. The first one may land in **Junk**: mark it **Not junk** so the rest arrive in the inbox.
 
 Render's log line `Login codes are sent by: gmail-api` confirms it's on. Brevo stays configured but unused.

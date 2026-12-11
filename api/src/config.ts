@@ -21,6 +21,9 @@ const schema = z.object({
   /** Gmail API (HTTPS, works on Render free): OAuth client + refresh token for the sending Gmail account. */
   GMAIL_CLIENT_ID: z.string().transform((v) => v.trim().replace(/^["']|["']$/g, "").replace(/\s+/g, "")).optional(),
   GMAIL_CLIENT_SECRET: z.string().transform((v) => v.trim().replace(/^["']|["']$/g, "").replace(/\s+/g, "")).optional(),
+  // The Gmail address the codes are sent from (shown as "Venxr People <address>"). Optional:
+  // without it Gmail fills in the account address itself.
+  GMAIL_SENDER: z.string().transform((v) => v.trim()).optional(),
   GMAIL_REFRESH_TOKEN: z.string().transform((v) => v.trim().replace(/^["']|["']$/g, "").replace(/\s+/g, "")).optional(),
   /** Brevo HTTPS email API key: use this on hosts that block SMTP ports. */
   BREVO_API_KEY: z.string().optional(),
