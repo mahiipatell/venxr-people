@@ -39,7 +39,12 @@ export default function Login() {
       setWait(45);
     } catch (err) {
       if (err instanceof ApiError && err.code === "NOT_SET_UP") setNotSetUp(email.trim());
-      else setError(err);
+      else if (err instanceof ApiError && err.code === "WAIT") {
+        // A code was sent moments ago and still works: go to the code box instead of stalling here.
+        setStep("code");
+        setCode("");
+        setWait(45);
+      } else setError(err);
     } finally {
       setBusy(false);
     }
