@@ -185,3 +185,30 @@ export async function sendLoginCode(to: string, name: string, code: string): Pro
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
+
+/**
+ * Emails the invite to everyone active who was added but never sent one (CSV imports,
+ * or a past send that failed). Runs one email at a time in the background so a large
+ * import doesn't hold up the request; a person is marked invited only once their email goes.
+ */
+export async function sendPendingInvites(onlyEmails?: string[]): Promise<number> {
+  const { query: q, pool: p } = await import("../db/pool");
+  const people = await q<{ id: string; email: string; name: string }>(
+    `SELECT id, email, name FROM users
+     WHERE status = 'active' AND onboarding_status = 'invited' AND invited_at IS NULL
+       AND ($1::text[] IS NULL OR email = ANY($1::text[]))
+     ORDER BY name`,
+    [onlyEmails ?? null],
+  );
+  void (async () => {
+    for (const u of people) {
+      try {
+        await sendInvite(u.email, u.name, "invite");
+        await p.query("UPDATE users SET invited_at = now() WHERE id = $1", [u.id]);
+      } catch (err) {
+        console.error(`Invite to ${u.email} failed:`, (err as Error).message);
+      }
+    }
+  })();
+  return people.length;
+}

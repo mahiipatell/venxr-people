@@ -11,6 +11,7 @@ import { balanceFor, leaveSettings } from "./leave";
 import { todayIST } from "../lib/clock";
 import { audit } from "../lib/audit";
 import { allowedDomainsText, isAllowedEmail } from "../lib/domains";
+import { sendPendingInvites } from "../lib/mailer";
 
 export interface ImportError {
   row: number;
@@ -302,6 +303,8 @@ export async function importEmployees(
     const u = await one<{ id: string }>("SELECT id FROM users WHERE email = $1", [r.email]);
     if (u) await setOpeningBalance(u.id, r.leaveBalanceToday, actor.id);
   }
+  // Invite emails for the people this file added (same email as "Add employee").
+  if (created > 0) await sendPendingInvites(list.map((r) => r.email)).catch((e) => console.error("Invites failed:", e.message));
   errors.sort((a, b) => a.row - b.row);
   return { total: rows.length, ready: list.length, created, updated, failed: errors.length, dryRun: false, errors };
 }

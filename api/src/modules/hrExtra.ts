@@ -8,7 +8,7 @@ import { todayIST } from "../lib/clock";
 import { parse } from "../lib/validate";
 import { audit } from "../lib/audit";
 import { notify, notifyHR } from "../lib/notify";
-import { sendInvite } from "../lib/mailer";
+import { sendInvite, sendPendingInvites } from "../lib/mailer";
 import { signFileLink } from "../lib/tokens";
 import { isHR, me, type AuthUser } from "../middleware/auth";
 
@@ -60,6 +60,22 @@ hrExtraRouter.get("/onboarding", async (req, res) => {
     counts,
     people: rows.map(({ photoId, ...r }) => ({ ...r, photoUrl: photoId ? signFileLink(photoId) : null })),
   });
+});
+
+/** People added (e.g. by CSV) who were never emailed an invite. */
+hrExtraRouter.get("/invites/pending", async (_req, res) => {
+  const r = await one<{ n: number }>(
+    "SELECT count(*)::int AS n FROM users WHERE status = 'active' AND onboarding_status = 'invited' AND invited_at IS NULL",
+  );
+  res.json({ count: r?.n ?? 0 });
+});
+
+/** Email the invite to all of them. */
+hrExtraRouter.post("/invites/pending", async (req, res) => {
+  const actor = me(req);
+  const count = await sendPendingInvites();
+  await audit(actor.id, "invite_pending", "users", null, null, { count });
+  res.json({ count });
 });
 
 /** Resend the invite email, or send a "finish your profile" reminder (email + in-app). */

@@ -46,6 +46,16 @@ export function Employees() {
   const managers = useQuery({ queryKey: ["hr-managers"], queryFn: () => api<{ people: any[] }>("/hr/managers"), staleTime: 60_000 });
   const rows = list.data?.pages.flatMap((p) => p.employees) ?? [];
   const departments = list.data?.pages[0]?.departments ?? [];
+  const qcInv = useQueryClient();
+  const toastInv = useToast();
+  const pendingInv = useQuery({ queryKey: ["invites-pending"], queryFn: () => api<{ count: number }>("/hr/invites/pending"), refetchInterval: 30_000 });
+  const sendInv = useMutation({
+    mutationFn: () => api<{ count: number }>("/hr/invites/pending", { body: {} }),
+    onSuccess: (r) => {
+      toastInv({ text: `Sending ${r.count} invite ${r.count === 1 ? "email" : "emails"}. They arrive over the next minute.`, wide: true });
+      setTimeout(() => qcInv.invalidateQueries({ queryKey: ["invites-pending"] }), 15_000);
+    },
+  });
 
   return (
     <>
@@ -59,6 +69,15 @@ export function Employees() {
           </>
         }
       />
+      {(pendingInv.data?.count ?? 0) > 0 && (
+        <Banner tone="warn" icon="mail">
+          <p className="p" style={{ flex: 1 }}><span className="b">{pendingInv.data!.count} {pendingInv.data!.count === 1 ? "person hasn't" : "people haven't"} been sent an invite.</span> They can still log in with their work email, but they won't know to.</p>
+          <button className="btn sm" style={{ alignSelf: "flex-start" }} disabled={sendInv.isPending} onClick={() => sendInv.mutate()}>
+            {sendInv.isPending ? <Spinner white /> : <Icon name="mail" size="s" />}Send invites
+          </button>
+          {sendInv.error && <ErrorText error={sendInv.error} />}
+        </Banner>
+      )}
       {summary && summary.noManager > 0 && !noManager && (
         <Banner tone="warn" center>
           <div className="r8 sp wrap" style={{ width: "100%" }}>
