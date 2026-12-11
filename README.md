@@ -116,7 +116,7 @@ Only Venxr work emails can be added, by form or CSV: `@venanalytics.io` and `@ve
 
 ## Deploy
 
-- **API (Render):** build `npm ci --include=dev --workspace=api --workspace=shared && npm run build --workspace=api`, start `npm start --workspace=api`. Environment: `NODE_ENV=production`, `DATABASE_URL` (Supabase **session pooler**), `DB_SCHEMA=venxr`, `BREVO_API_KEY` + `MAIL_FROM_EMAIL` (login-code email over HTTPS; Render's free tier blocks SMTP ports; on paid hosting `SMTP_USER` + `SMTP_PASS` with a Gmail app password also work), `APP_ORIGIN`, `SUPERADMIN_EMAIL`, `SENTRY_DSN`. Migrations and base data run on start. `JWT_SECRET` is optional; if unset, one is generated and kept in the database.
+- **API (Render):** build `npm ci --include=dev --workspace=api --workspace=shared && npm run build --workspace=api`, start `npm start --workspace=api`. Environment: `NODE_ENV=production`, `DATABASE_URL` (Supabase **session pooler**), `DB_SCHEMA=venxr`, `GMAIL_CLIENT_ID` + `GMAIL_CLIENT_SECRET` + `GMAIL_REFRESH_TOKEN` (login codes sent as a real Gmail message over the Gmail API: no DNS changes needed, see docs/EMAIL-SETUP.md) or `BREVO_API_KEY` + `MAIL_FROM_EMAIL` (needs the sender domain authenticated in Brevo; Render's free tier blocks SMTP ports; on paid hosting `SMTP_USER` + `SMTP_PASS` with a Gmail app password also work), `APP_ORIGIN`, `SUPERADMIN_EMAIL`, `SENTRY_DSN`. Migrations and base data run on start. `JWT_SECRET` is optional; if unset, one is generated and kept in the database.
 - **App (Vercel):** root directory `app`; see `app/vercel.json`. Environment: `VITE_API_URL`, `VITE_SENTRY_DSN`.
 - **Android:** `.github/workflows/android-apk.yml` builds a debug-signed APK on every push. Set the repository variable `VITE_API_URL`.
 
