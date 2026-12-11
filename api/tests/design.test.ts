@@ -44,13 +44,13 @@ describe("CSV preview and opening balances", () => {
   const csv =
     "full_name,work_email,designation,department,manager_email,date_of_joining,leave_balance_today\n" +
     "Asha Mane,asha@venxr.tech,Analyst,Media,mgr@venxr.tech,2026-04-01,7.5\n" +
-    "Gmail Person,someone@gmail.com,Analyst,Media,,2026-04-01,\n";
+    "Yahoo Person,someone@yahoo.com,Analyst,Media,,2026-04-01,\n";
 
   it("previews without saving, with column, problem and fix per bad row", async () => {
     const r = await hr.upload("/hr/employees/import?dryRun=1", "file", csv, "p.csv", "text/csv");
     expect(r.body).toMatchObject({ dryRun: true, ready: 1, created: 0, failed: 1 });
-    expect(r.body.errors[0]).toMatchObject({ row: 3, name: "Gmail Person", column: "work_email" });
-    expect(r.body.errors[0].fix).toMatch(/@venanalytics.io|@venxr.tech/);
+    expect(r.body.errors[0]).toMatchObject({ row: 3, name: "Yahoo Person", column: "work_email" });
+    expect(r.body.errors[0].fix).toMatch(/@gmail.com/);
     const { rows } = await pool.query("SELECT 1 FROM users WHERE email = 'asha@venxr.tech'");
     expect(rows).toHaveLength(0);
   });

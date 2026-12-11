@@ -1,6 +1,6 @@
 // Login (design: Main board). Venxr's email runs on Microsoft, so instead of the design's
 // "Continue with Google" the same layout asks for the work email and a 6-digit code.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { Banner, ErrorText, Field, Icon, Spinner, cx } from "../components/kit";
@@ -18,6 +18,7 @@ export default function Login() {
   const [notSetUp, setNotSetUp] = useState<string | null>(null);
   const [devCode, setDevCode] = useState<string | null>(null);
   const [wait, setWait] = useState(0);
+  const lift = useKeyboardLift();
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -59,8 +60,9 @@ export default function Login() {
   }
 
   return (
-    <div className="ph">
-      <LoginHero compact={step === "code" || Boolean(notSetUp)} />
+    <div className="login-stage">
+    <div className="ph login" style={{ "--lift": `${-lift.by}px` } as CSSProperties}>
+      <LoginHero compact={step === "code" || Boolean(notSetUp)} short={lift.short} />
       <main className="bd" style={{ justifyContent: "flex-end", padding: "24px 24px 40px", flex: "none" }}>
 
         {step === "email" ? (
@@ -133,11 +135,62 @@ export default function Login() {
         )}
       </main>
     </div>
+    </div>
   );
 }
 
+/**
+ * When the keyboard opens, the screen gets shorter. Instead of letting the navy panel squash
+ * (which pushed the headline into the floating cards), the login keeps its full height and the
+ * whole thing slides up as one piece, so text and graphics stay where they belong.
+ */
+function useKeyboardLift() {
+  const [state, setState] = useState({ by: 0, short: false });
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const height = () => (vv ? vv.height : window.innerHeight);
+    let full = Math.max(window.innerHeight, height());
+    let width = window.innerWidth;
+    const root = document.documentElement;
+    const setFull = () => root.style.setProperty("--login-h", `${full}px`);
+    setFull();
+    const typing = () => {
+      const el = document.activeElement;
+      return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+    };
+    const update = () => {
+      const h = height();
+      if (window.innerWidth !== width) {
+        // Turned the phone: start again from the new size.
+        width = window.innerWidth;
+        full = Math.max(window.innerHeight, h);
+        setFull();
+      } else if (h > full) {
+        full = h;
+        setFull();
+      }
+      const by = typing() ? Math.max(0, Math.round(full - h)) : 0;
+      setState({ by: by > 40 ? by : 0, short: full < 740 });
+    };
+    update();
+    const later = () => setTimeout(update, 60);
+    vv?.addEventListener("resize", update);
+    window.addEventListener("resize", update);
+    document.addEventListener("focusin", later);
+    document.addEventListener("focusout", later);
+    return () => {
+      vv?.removeEventListener("resize", update);
+      window.removeEventListener("resize", update);
+      document.removeEventListener("focusin", later);
+      document.removeEventListener("focusout", later);
+      root.style.removeProperty("--login-h");
+    };
+  }, []);
+  return state;
+}
+
 /** The navy welcome panel from the design's login: brand, floating cards, headline. */
-function LoginHero({ compact }: { compact?: boolean }) {
+function LoginHero({ compact, short }: { compact?: boolean; short?: boolean }) {
   const cards: { tone: string; icon: "check" | "cal" | "home"; title: string; sub: string; cls: string }[] = [
     { tone: "#04ca95", icon: "check", title: "You're in", sub: "Checked in at 9:42 AM", cls: "f1" },
     { tone: "#b8a9fe", icon: "cal", title: "Leave approved", sub: "17 to 18 Dec · Ananya", cls: "f2" },
@@ -150,7 +203,7 @@ function LoginHero({ compact }: { compact?: boolean }) {
         <span>Venxr <span style={{ color: "var(--sky)", fontWeight: 500 }}>People</span></span>
       </div>
       <div className="ring-deco" aria-hidden="true" />
-      {cards.slice(0, compact ? 2 : 3).map((c) => (
+      {cards.slice(0, compact || short ? 2 : 3).map((c) => (
         <div key={c.title} className={cx("float", c.cls)} style={{ background: c.tone }} aria-hidden="true">
           <span className="fi"><Icon name={c.icon} /></span>
           <span className="col" style={{ gap: 0, minWidth: 0, whiteSpace: "nowrap" }}>

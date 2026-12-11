@@ -279,7 +279,7 @@ export function AddEmployee() {
       <form className="panel" onSubmit={(e) => { e.preventDefault(); save.mutate(); }} noValidate>
         <div className="grid2">
           <Field label="Full name" required htmlFor="n" error={fieldErr("name")}><input id="n" className="in" value={f.name} onChange={(e) => up("name", e.target.value)} placeholder="Riya Sharma" /></Field>
-          <Field label="Work email" required htmlFor="e" error={fieldErr("email")} hint="Must be @venanalytics.io or @venxr.tech"><input id="e" className={cx("in", fieldErr("email") && "err")} type="email" value={f.email} onChange={(e) => up("email", e.target.value)} placeholder="riya.sharma@venxr.tech" /></Field>
+          <Field label="Work email" required htmlFor="e" error={fieldErr("email")} hint="Must be @venanalytics.io, @venxr.tech or @gmail.com"><input id="e" className={cx("in", fieldErr("email") && "err")} type="email" value={f.email} onChange={(e) => up("email", e.target.value)} placeholder="riya.sharma@venxr.tech" /></Field>
           <Field label="Employee ID" htmlFor="id" hint="Leave empty and the app gives the next VNX number." error={fieldErr("employeeCode")}><input id="id" className={cx("in", fieldErr("employeeCode") && "err")} value={f.employeeCode} onChange={(e) => up("employeeCode", e.target.value.toUpperCase().replace(/\s/g, ""))} placeholder="e.g. VNX-0042" maxLength={20} autoComplete="off" /></Field>
           <Field label="Designation" required htmlFor="d" error={fieldErr("designation")}><input id="d" className="in" value={f.designation} onChange={(e) => up("designation", e.target.value)} placeholder="Product Designer" /></Field>
           <Field label="Department" required htmlFor="dep" error={fieldErr("department")}>

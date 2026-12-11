@@ -5,12 +5,12 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { addDays, firstOfMonth } from "@venxr/shared/src/dates";
 import { api, downloadCsv } from "../lib/api";
 import { useMe } from "../lib/auth";
-import { clock, dayRange, dayTitle, days, hoursMinutes, shortDay, todayIST } from "../lib/format";
+import { DEFAULT_SHIFT, clock, dayRange, dayTitle, days, hoursMinutes, shiftTime, shortDay, todayIST } from "../lib/format";
 import { Avatar, EmptyState, ErrorState, Field, Icon, MonthGrid, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
 
 export default function Team() {
   const { tab = "today" } = useParams();
-  const today = useQuery({ queryKey: ["team-today"], queryFn: () => api<{ date: string; people: any[] }>("/team/today"), refetchInterval: 30_000 });
+  const today = useQuery({ queryKey: ["team-today"], queryFn: () => api<{ date: string; people: any[]; shift?: { start: string; end: string } }>("/team/today"), refetchInterval: 30_000 });
   return (
     <>
       <TopBar title="Team" sub={today.data ? `${shortDay(today.data.date).replace(/ (\d+)/, ", $1")} · ${today.data.people.length} people` : " "} />
@@ -34,7 +34,7 @@ const SECTIONS = [
   { key: "on_leave", label: "On leave" },
 ] as const;
 
-function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people: any[] }>> }) {
+function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people: any[]; shift?: { start: string; end: string } }>> }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   if (q.isPending) return <><Skeleton h={88} /><Skeleton h={240} /></>;
   if (q.error) return <ErrorState title="Couldn't load your team" onRetry={() => q.refetch()} />;
@@ -64,7 +64,7 @@ function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people
         return (
           <section key={s.key} className="card" style={{ padding: 16, gap: 8 }}>
             <h2 className="s b" style={{ color: "var(--navy)" }}>{s.label} · {list.length}</h2>
-            {list.slice(0, limit).map((p) => <PersonRow key={p.id} p={p} group={s.key} />)}
+            {list.slice(0, limit).map((p) => <PersonRow key={p.id} p={p} group={s.key} shiftStart={q.data!.shift?.start ?? DEFAULT_SHIFT.start} />)}
             {list.length > limit && <button className="lnk" style={{ alignSelf: "flex-start" }} onClick={() => setOpen({ ...open, [s.key]: true })}>Show {list.length - limit} more</button>}
           </section>
         );
@@ -73,7 +73,7 @@ function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people
   );
 }
 
-function PersonRow({ p, group }: { p: any; group: string }) {
+function PersonRow({ p, group, shiftStart }: { p: any; group: string; shiftStart: string }) {
   const toast = useToast();
   const nudge = useMutation({
     mutationFn: () => api<{ alreadySent: boolean }>(`/team/nudge/${p.id}`, { body: {} }),
@@ -82,7 +82,7 @@ function PersonRow({ p, group }: { p: any; group: string }) {
   });
   const sub =
     group === "not_in"
-      ? "Shift started 9:30 AM"
+      ? `Shift started ${shiftTime(shiftStart)}`
       : group === "on_leave"
         ? p.backOn
           ? `Back ${shortDay(p.backOn).replace(/ (\d+)/, ", $1")}`

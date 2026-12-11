@@ -1,6 +1,7 @@
 // GPS attendance. Location is read only at check-in and check-out, after consent.
 // The server, not the phone, decides whether a check-in is inside the geofence.
 import { Router } from "express";
+import { shiftHours } from "../lib/shift";
 import {
   CORRECTION_WINDOW_DAYS,
   MAX_GPS_ACCURACY_M,
@@ -90,6 +91,7 @@ attendanceRouter.get("/today", async (req, res) => {
     leaveToday: leave ? { half: leave.half, typeName: leave.typeName } : null,
     missedCheckouts: missed,
     holiday: holiday?.name ?? null,
+    shift: await shiftHours(),
   });
 });
 

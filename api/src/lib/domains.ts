@@ -1,4 +1,4 @@
-// Only Venxr work emails can be added (venanalytics.io and venxr.tech by default).
+// Only these email domains can be added (venanalytics.io, venxr.tech and gmail.com by default).
 // Checked on the server whenever HR adds or edits someone, by form or CSV.
 import { config } from "../config";
 
@@ -10,5 +10,6 @@ export function isAllowedEmail(email: string): boolean {
 }
 
 export function allowedDomainsText(): string {
-  return config.allowedDomains.map((d) => `@${d}`).join(" or ");
+  const list = config.allowedDomains.map((d) => `@${d}`);
+  return list.length > 1 ? `${list.slice(0, -1).join(", ")} or ${list[list.length - 1]}` : list.join("");
 }

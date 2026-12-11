@@ -381,7 +381,7 @@ input[type=checkbox]{accent-color:var(--navy)}
 .hero .hl{position:absolute;left:24px;right:24px;bottom:40px}
 .hero h1{margin:0;font:700 40px/48px var(--jakarta);letter-spacing:-.03em;color:#fff}
 .hero p{margin:8px 0 0;font:400 16px/24px var(--poppins);color:var(--sky)}
-@media (max-height:740px){.hero .float.f3{display:none}}
+
 :root[data-theme=dark] .hero{background:#0c0c55}
 
 /* Onboarding header with a 3-part progress bar (design: E02) */
@@ -600,3 +600,18 @@ textarea.in{min-height:96px}
   .mtop .links a{line-height:36px}
 }
 .in.pick{flex:1;border-style:dashed;justify-content:center;gap:8px;cursor:pointer;min-height:48px}
+
+/* Check-in ring: everything sits inside the white disc, small and calm. */
+.ring>.disc{gap:4px;padding:12px}
+.ring>.disc .sq{width:32px;height:32px;border-radius:12px;margin-bottom:2px}
+.ring>.disc .sq .i{width:18px;height:18px}
+.ring>.disc .t2{font:700 15px/20px var(--jakarta);letter-spacing:-.01em;white-space:nowrap}
+.ring>.disc .s{font:500 11px/16px var(--poppins);color:#6B7194;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.ring.mid>.disc .t2{font-size:14px}
+.ring>.disc .st{font-size:11px}
+:root[data-theme=dark] .ring>.disc .s{color:#aab0d6}
+
+/* Login: fixed to the phone's full height; slides up as one piece when the keyboard opens. */
+.login-stage{position:fixed;inset:0 0 auto 0;height:var(--login-h,100dvh);overflow:clip;background:var(--arctic)}
+.ph.login{height:var(--login-h,100dvh);min-height:0;transform:translate3d(0,var(--lift,0px),0);transition:transform .34s cubic-bezier(.22,.9,.3,1);will-change:transform}
+@media (prefers-reduced-motion:reduce){.ph.login{transition:none}}

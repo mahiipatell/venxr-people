@@ -121,7 +121,7 @@ hrRouter.post("/employees", async (req, res) => {
   const actor = me(req);
   const input = parse(employeeCreateSchema, req.body);
   if (input.role !== "employee" && actor.role !== "superadmin") throw forbidden("Only a super-admin can add HR admins.");
-  if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use a Venxr work email (${allowedDomainsText()}).`);
+  if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use an email ending ${allowedDomainsText()}.`);
   const created = await tx(async (client) => {
     const exists = await one("SELECT 1 FROM users WHERE email = $1", [input.email], client);
     if (exists) throw conflict("EMAIL_TAKEN", "Someone with this email already exists.");
@@ -167,7 +167,7 @@ hrRouter.patch("/employees/:id", async (req, res) => {
   if (input.role && input.role !== before.role && actor.role !== "superadmin") throw forbidden("Only a super-admin can change roles.");
   if (before.role === "superadmin" && actor.role !== "superadmin") throw forbidden("Only a super-admin can edit a super-admin.");
   if (input.email && input.email !== before.email) {
-    if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use a Venxr work email (${allowedDomainsText()}).`);
+    if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use an email ending ${allowedDomainsText()}.`);
     // Changing an admin's email would let the editor take over that admin's login.
     if (before.role !== "employee" && actor.role !== "superadmin") throw forbidden("Only a super-admin can change an admin's email.");
   }

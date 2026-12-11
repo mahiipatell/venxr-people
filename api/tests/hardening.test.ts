@@ -100,10 +100,10 @@ describe("First login", () => {
   });
 });
 
-describe("Only Venxr work emails", () => {
-  it("refuses other domains in the form", async () => {
+describe("Only allowed email domains", () => {
+  it("refuses other domains in the form, accepts @gmail.com", async () => {
     const r = await hr.post("/hr/employees", {
-      name: "Gita Gmail", email: "gita@gmail.com", designation: "Analyst", department: "Media",
+      name: "Yash Yahoo", email: "yash@yahoo.com", designation: "Analyst", department: "Media",
       joiningDate: "2026-11-02", employmentType: "full_time", role: "employee",
     });
     expect(r.status).toBe(400);
@@ -113,6 +113,13 @@ describe("Only Venxr work emails", () => {
       joiningDate: "2026-11-02", employmentType: "full_time", role: "employee",
     });
     expect(ok.status).toBe(201);
+    const gmail = await hr.post("/hr/employees", {
+      name: "Gita Gmail", email: "gita.gmail@gmail.com", designation: "Analyst", department: "Media",
+      joiningDate: "2026-11-02", employmentType: "full_time", role: "employee",
+    });
+    expect(gmail.status).toBe(201);
+    const { rows } = await pool.query("SELECT email FROM users WHERE email = 'gita.gmail@gmail.com'");
+    expect(rows).toHaveLength(1);
   });
 
   it("reports other domains as bad CSV rows", async () => {

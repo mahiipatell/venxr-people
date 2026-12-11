@@ -1,6 +1,7 @@
 // Team views for managers (their whole reporting line) and HR (everyone).
 // Women's health days always appear as plain "WFH" here.
 import { Router } from "express";
+import { shiftHours } from "../lib/shift";
 import QueryStream from "pg-query-stream";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -106,7 +107,7 @@ teamRouter.get("/today", async (req, res) => {
       backOn: r.leaveEnd ? nextWorkingDay(r.leaveEnd, holidaySetCache) : null,
     };
   });
-  res.json({ date: today, people });
+  res.json({ date: today, people, shift: await shiftHours() });
 });
 
 /** Attendance for any day: one row per person. */

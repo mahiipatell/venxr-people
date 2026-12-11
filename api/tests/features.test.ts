@@ -458,3 +458,13 @@ describe("The super-admin decides their own requests (no one is above them)", ()
     expect((await sa.post(`/approvals/day/${wfh.body.groupId}/approve`)).status).toBe(200);
   });
 });
+
+describe("Office hours come from the database", () => {
+  it("returns the 10 AM to 7 PM shift on Home and Team", async () => {
+    expect((await emp.get("/attendance/today")).body.shift).toEqual({ start: "10:00", end: "19:00" });
+    expect((await mgr.get("/team/today")).body.shift).toEqual({ start: "10:00", end: "19:00" });
+    await pool.query("UPDATE work_settings SET shift_start = '09:30', shift_end = '18:30'");
+    expect((await emp.get("/attendance/today")).body.shift).toEqual({ start: "09:30", end: "18:30" });
+    await pool.query("UPDATE work_settings SET shift_start = '10:00', shift_end = '19:00'");
+  });
+});

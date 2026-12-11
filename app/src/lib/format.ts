@@ -94,3 +94,18 @@ export function clock(iso: string | Date | null | undefined, bare = false): stri
   const t = new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: IST });
   return bare ? t.replace(/ [AP]M$/, "") : t;
 }
+
+/** "10:00" → "10 AM", "09:30" → "9:30 AM", "19:00" → "7 PM". */
+export function shiftTime(hm: string): string {
+  const [h, m] = hm.split(":").map(Number);
+  const h12 = h % 12 || 12;
+  return `${h12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+}
+
+export const DEFAULT_SHIFT = { start: "10:00", end: "19:00" };
+
+/** Length of the shift in minutes. */
+export function shiftMinutes(s: { start: string; end: string }): number {
+  const toMin = (hm: string) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+  return Math.max(60, toMin(s.end) - toMin(s.start));
+}

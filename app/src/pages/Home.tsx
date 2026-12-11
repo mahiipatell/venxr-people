@@ -8,7 +8,7 @@ import { WFH_PER_MONTH, WH_WFH_PER_MONTH } from "@venxr/shared/src/constants";
 import { api, ApiError, postOnce } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { getPosition, GeoError } from "../lib/geo";
-import { clock, dayTitle, greeting, hhmm, hoursMinutes, shortDate } from "../lib/format";
+import { DEFAULT_SHIFT, clock, dayTitle, greeting, hhmm, hoursMinutes, shiftMinutes, shiftTime, shortDate } from "../lib/format";
 import { Avatar, Banner, Icon, Skeleton, Sheet, Spinner, TopBar, useToast, cx } from "../components/kit";
 import { LocationConsent } from "./Login";
 
@@ -26,11 +26,11 @@ export interface Today {
   leaveToday: { half: string; typeName: string } | null;
   missedCheckouts: { id: string; workDate: string; inAt: string; correctionStatus: string | null }[];
   holiday: string | null;
+  shift?: { start: string; end: string };
 }
 type Choice = { kind: "auto" } | { kind: "location"; id: string } | { kind: "wfh" } | { kind: "on_duty" };
 type Problem = null | { kind: "outside"; message: string } | { kind: "weak"; message: string } | { kind: "denied" } | { kind: "other"; message: string };
 
-const SHIFT_MINUTES = 9 * 60;
 
 /** The check-in ring: a dashed outline around a white disc, or a green progress ring while working. */
 function Ring({ size, progress, load, children }: { size: "big" | "mid"; progress?: number; load?: boolean; children: React.ReactNode }) {
@@ -59,6 +59,7 @@ export default function Home() {
   const daysMine = useQuery({ queryKey: ["days-mine"], queryFn: () => api<any>("/days/mine") });
   const tasks = useQuery({ queryKey: ["offboarding-tasks"], queryFn: () => api<{ tasks: any[] }>("/offboarding/tasks"), staleTime: 60_000 });
   const data = today.data;
+  const shift = data?.shift ?? DEFAULT_SHIFT;
 
   // Default the picker to an approved WFH / On duty day.
   useEffect(() => {
@@ -218,10 +219,10 @@ export default function Home() {
               </Ring>
             ) : data?.open ? (
               <>
-                <Ring size="big" progress={Math.min(1, workedToday / SHIFT_MINUTES)}>
+                <Ring size="big" progress={Math.min(1, workedToday / shiftMinutes(shift))}>
                   <span className="st ok">Working</span>
                   <p className="t0" aria-label={`${Math.floor(workedToday / 60)} hours ${workedToday % 60} minutes`}>{hhmm(workedToday)}</p>
-                  <p className="s">of 9h shift</p>
+                  <p className="s">of {Math.round(shiftMinutes(shift) / 6) / 10}h shift</p>
                 </Ring>
                 <p className="r8" style={{ margin: 0, alignSelf: "center", font: "500 14px/24px var(--poppins)", color: "var(--green-ink)", textAlign: "center" }}>
                   <Icon name="check" size="s" />
@@ -240,7 +241,7 @@ export default function Home() {
                   <p className="t2" style={{ fontSize: 16 }}>{data!.holiday ?? "Weekly off"}</p>
                   <p className="s">No check-in<br />needed today</p>
                 </Ring>
-                <p className="p muted" style={{ textAlign: "center" }}>Next shift: {nextShift(data!.today)} at 9:30 AM</p>
+                <p className="p muted" style={{ textAlign: "center" }}>Next shift: {nextShift(data!.today)} at {shiftTime(shift.start)}</p>
                 <button className="lnk" style={{ alignSelf: "center" }} onClick={() => setAnyway(true)}>Working today? Check in anyway</button>
               </>
             ) : onFullLeave ? (
@@ -252,8 +253,8 @@ export default function Home() {
             ) : (
               <Ring size={problem || needsAttention ? "mid" : "big"}>
                 {!problem && !needsAttention && <span className="sq"><Icon name="clock" /></span>}
-                <p className="t2" style={{ fontSize: problem || needsAttention ? 16 : 18 }}>{workedToday > 0 ? "Checked out" : "Not checked in"}</p>
-                <p className="s">{workedToday > 0 ? <>{hoursMinutes(workedToday)}<br />so far today</> : <>Shift 9:30 AM<br />to 6:30 PM</>}</p>
+                <p className="t2">{workedToday > 0 ? "Checked out" : "Not checked in"}</p>
+                <p className="s">{workedToday > 0 ? `${hoursMinutes(workedToday)} today` : `Shift ${shiftTime(shift.start)} – ${shiftTime(shift.end)}`}</p>
               </Ring>
             )}
 

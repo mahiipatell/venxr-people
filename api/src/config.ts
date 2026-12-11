@@ -38,9 +38,9 @@ const schema = z.object({
   SUPERADMIN_NAME: z.string().default("Sahil"),
   /**
    * Work email domains HR may add, comma-separated. "*" allows any domain.
-   * Venxr uses venanalytics.io and venxr.tech.
+   * Venxr uses venanalytics.io and venxr.tech; gmail.com is allowed too.
    */
-  ALLOWED_EMAIL_DOMAINS: z.string().default("venanalytics.io,venxr.tech"),
+  ALLOWED_EMAIL_DOMAINS: z.string().default("venanalytics.io,venxr.tech,gmail.com"),
   /** Development only: return the login code in the API response instead of emailing it. */
   DEV_SHOW_OTP: z.enum(["true", "false"]).default("false"),
 });

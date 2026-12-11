@@ -150,7 +150,7 @@ export async function importEmployees(
       return;
     }
     if (!options.anyDomain && !isAllowedEmail(parsed.data.email)) {
-      fail(rowNumber, raw, "work_email", `${parsed.data.email} is not a Venxr address`, `Use a ${allowedDomainsText()} email`);
+      fail(rowNumber, raw, "work_email", `${parsed.data.email} is not an allowed address`, `Use a ${allowedDomainsText()} email`);
       return;
     }
     if (good.has(parsed.data.email)) {
