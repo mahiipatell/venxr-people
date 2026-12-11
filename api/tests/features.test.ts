@@ -423,3 +423,38 @@ describe("Gmail API email format", () => {
     expect(m.split("\r\n").filter((l) => l.startsWith("Content-Type: text/"))).toHaveLength(2);
   });
 });
+
+describe("The super-admin decides their own requests (no one is above them)", () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+  it("sees and approves their own leave, WFH and expense claim", async () => {
+    const types = (await sa.get("/leave/types")).body;
+    const casual = (types.types ?? types).find((t: { code: string }) => t.code === "casual");
+    const leave = await sa.post("/leave", { leaveTypeId: casual.id, startDate: "2026-12-23", endDate: "2026-12-23", reason: "School function" });
+    expect(leave.status).toBe(201);
+    const wfh = await sa.post("/days", { kind: "wfh", dates: ["2026-12-22"], reason: "Plumber visit" });
+    expect(wfh.status).toBe(201);
+    const claim = await sa.upload("/expenses", "receipt", png, "r.png", "image/png")
+      .field("category", "Travel").field("amount", "450").field("spentOn", "2026-12-09").field("description", "Cab to site");
+    expect(claim.status).toBe(201);
+
+    const inbox = (await sa.get("/approvals")).body.items as { id: string; userId: string }[];
+    expect(inbox.some((i) => i.id === leave.body.id && i.userId === ids.sa)).toBe(true);
+    expect(inbox.some((i) => i.id === wfh.body.groupId)).toBe(true);
+    expect((await sa.get("/expenses/inbox")).body.claims.some((c: { id: string }) => c.id === claim.body.id)).toBe(true);
+
+    expect((await sa.post(`/approvals/leave/${leave.body.id}/approve`)).status).toBe(200);
+    expect((await sa.post(`/approvals/day/${wfh.body.groupId}/approve`)).status).toBe(200);
+    expect((await sa.post(`/expenses/${claim.body.id}/approve`)).status).toBe(200);
+    const { rows } = await pool.query("SELECT status FROM leave_requests WHERE id = $1", [leave.body.id]);
+    expect(rows[0].status).toBe("approved");
+  });
+
+  it("HR still can't approve their own request; it goes to someone else", async () => {
+    const wfh = await hr.post("/days", { kind: "wfh", dates: ["2026-12-24"], reason: "Home repairs" });
+    expect(wfh.status).toBe(201);
+    expect(((await hr.get("/approvals")).body.items as { id: string }[]).some((i) => i.id === wfh.body.groupId)).toBe(false);
+    expect((await hr.post(`/approvals/day/${wfh.body.groupId}/approve`)).status).toBe(403);
+    expect((await sa.post(`/approvals/day/${wfh.body.groupId}/approve`)).status).toBe(200);
+  });
+});

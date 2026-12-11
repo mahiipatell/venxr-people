@@ -7,7 +7,7 @@ import { api, ApiError, downloadCsv } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { shrinkImage } from "../lib/image";
 import { longYearDate, todayIST } from "../lib/format";
-import { EmptyState, ErrorState, ErrorText, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
+import { EmptyState, ErrorState, ErrorText, Field, Icon, PhotoOrFile, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
 import { API_URL } from "../lib/api";
 
 export const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
@@ -85,9 +85,10 @@ function MyClaims() {
 
 /** Submitted → Approved → Paid, with who did each step. */
 function Tracker({ c }: { c: any }) {
+  const top = useMe().role === "superadmin";
   const steps = [
     { label: "Submitted", done: true, sub: longYearDate(String(c.createdAt).slice(0, 10)) },
-    { label: "Approved", done: Boolean(c.approvedAt), sub: c.approvedByName ?? (c.status === "submitted" ? (c.approverName ? `Waiting for ${c.approverName.split(" ")[0]}` : "Waiting for HR") : "") },
+    { label: "Approved", done: Boolean(c.approvedAt), sub: c.approvedByName ?? (c.status === "submitted" ? (c.approverName ? `Waiting for ${c.approverName.split(" ")[0]}` : top ? "Waiting for you · Approvals" : "Waiting for HR") : "") },
     { label: "Paid", done: Boolean(c.paidAt), sub: c.paidAt ? (c.paymentRef ? `Ref ${c.paymentRef}` : longYearDate(String(c.paidAt).slice(0, 10))) : c.status === "approved" ? "Finance pays next" : "" },
   ];
   const rejectedAt = c.status === "rejected" ? (c.approvedAt ? 2 : 1) : -1;
@@ -159,12 +160,8 @@ function ClaimSheet({ onClose }: { onClose: () => void }) {
         <Field label="What was it for" required htmlFor="ew">
           <input id="ew" className="in" value={description} maxLength={500} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Cab to the client office in Baner" />
         </Field>
-        <Field label="Receipt" required htmlFor="er" hint="A photo or a PDF. Only you, your manager, Finance and HR can see it.">
-          <label className="in" style={{ borderStyle: "dashed", justifyContent: "center", gap: 8, cursor: "pointer" }}>
-            <input id="er" type="file" accept="image/*,application/pdf" className="sr" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            <Icon name={file ? "file" : "camera"} size="s" />
-            <span className="b">{file ? file.name : "Take a photo or choose a file"}</span>
-          </label>
+        <Field label="Receipt" required hint="A photo or a PDF. Only you, your manager, Finance and HR can see it.">
+          <PhotoOrFile file={file} onFile={setFile} />
         </Field>
         {err && <ErrorText error={err} />}
         <button className="btn" disabled={!ready || send.isPending}>{send.isPending ? <Spinner white /> : <Icon name="check" />}Send claim{amountOk ? ` · ${inr(n)}` : ""}</button>
@@ -220,6 +217,7 @@ export function AllClaims({ compact }: { compact?: boolean }) {
 
 /** Approvals inbox card: approve/reject a submitted claim, or pay/reject an approved one. */
 export function ExpenseCard({ c }: { c: any }) {
+  const me = useMe();
   const qc = useQueryClient();
   const toast = useToast();
   const [mode, setMode] = useState<"" | "reject" | "pay">("");
@@ -240,7 +238,7 @@ export function ExpenseCard({ c }: { c: any }) {
         <div className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
           <h3 className="t3" style={{ fontWeight: 700 }}>{c.userName} · {inr(c.amount)}</h3>
           <p className="s">{c.category} · {longYearDate(String(c.spentOn).slice(0, 10))}</p>
-          <p className="s">{toPay ? `Approved by ${c.approvedByName}. Ready to pay.` : c.hrQueue ? "No manager, so HR approves" : "Expense claim"}</p>
+          <p className="s">{toPay ? `Approved by ${c.approvedByName}. Ready to pay.` : c.userId === me?.id ? "Your own claim. No one is above you, so you decide it." : c.hrQueue ? "No manager, so HR approves" : "Expense claim"}</p>
         </div>
         <Status tone={toPay ? "nav" : "wait"}>{toPay ? "To pay" : "Expense"}</Status>
       </div>

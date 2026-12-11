@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../lib/auth";
 import { api, fileUrl } from "../lib/api";
 import { dayList, dayRange, days, longYearDate } from "../lib/format";
 import { Avatar, Banner, EmptyState, Field, Icon, Sheet, Skeleton, Spinner, TopBar, cx, useToast } from "../components/kit";
@@ -19,6 +20,7 @@ const what = (item: any) => (item.kind === "leave" ? `${item.typeName.toLowerCas
 export default function Approvals() {
   const qc = useQueryClient();
   const toast = useToast();
+  const me = useMe();
   const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ items: any[] }>("/approvals"), refetchInterval: 30_000 });
   const tasks = useQuery({ queryKey: ["offboarding-tasks"], queryFn: () => api<{ tasks: any[] }>("/offboarding/tasks") });
   const noms = useQuery({ queryKey: ["nominations"], queryFn: () => api<{ items: any[] }>("/badges/nominations") });
@@ -152,7 +154,7 @@ export default function Approvals() {
                     <p className="p b">{item.userName}</p>
                     <p className="s">{item.designation}</p>
                   </div>
-                  {item.hrQueue && <span className="st lil">HR queue</span>}
+                  {item.userId === me?.id ? <span className="st lil">Your request</span> : item.hrQueue && <span className="st lil">HR queue</span>}
                 </div>
                 <div className="col" style={{ gap: 0 }}>
                   <p className="p b r8">

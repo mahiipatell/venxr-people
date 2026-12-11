@@ -63,8 +63,12 @@ export default function Admin() {
         </div>
       </aside>
       <header className="mtop">
-        <div className="r8 sp">
-          <Link to="/" className="r8" style={{ color: "inherit", textDecoration: "none", font: "600 16px/24px var(--jakarta)" }}><Icon name="back" />HR admin</Link>
+        <div className="mhead">
+          <Link to="/" className="ib edge" aria-label="Back to app"><Icon name="back" /></Link>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h1>HR admin</h1>
+            <p className="sub">{me.isSuperadmin ? "Super-admin" : "HR"} · {me.name}</p>
+          </div>
         </div>
         <nav className="links" aria-label="HR admin">
           {[...links, ...(me.isSuperadmin ? [{ to: "/admin/locations", label: "Locations", icon: "map" as IconName }] : [])].map((l) => (

@@ -1,6 +1,6 @@
 // The Venxr People component kit, built from Sahil's design canvas. Screens are assembled
 // from these pieces, so the look lives in one place (this file and styles/design.css).
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api, fileUrl } from "../lib/api";
@@ -188,7 +188,7 @@ export function TopBar({ title, sub, hi, lead, back, right, bell = true }: { tit
   return (
     <header className="top">
       {back && (
-        <button className="ib edge" aria-label="Back" onClick={() => (typeof back === "function" ? back() : typeof back === "string" ? navigate(back) : navigate(-1))}>
+        <button className="ib edge" aria-label="Back" onClick={() => (typeof back === "function" ? back() : typeof back === "string" ? navigate(back) : (window.history.state?.idx ?? 0) > 0 ? navigate(-1) : navigate("/"))}>
           <Icon name="back" />
         </button>
       )}
@@ -381,5 +381,38 @@ export function ErrorState({ title, onRetry }: { title: string; onRetry: () => v
     <EmptyState icon="warn" tone="bad" title={title} body="Check your internet connection and try again. Nothing you sent is lost.">
       <button className="btn" style={{ width: "auto" }} onClick={onRetry}><Icon name="retry" />Try again</button>
     </EmptyState>
+  );
+}
+
+/**
+ * Two ways to add a receipt or certificate: open the camera now, or pick a saved photo or PDF.
+ * Phones only offer the camera when the input asks for it (capture), and asking for PDFs too
+ * hides the camera on Android, so each gets its own button.
+ */
+export function PhotoOrFile({ file, onFile, pdf = true }: { file: File | null; onFile: (f: File | null) => void; pdf?: boolean }) {
+  const pick = (e: ChangeEvent<HTMLInputElement>) => {
+    onFile(e.target.files?.[0] ?? null);
+    e.target.value = "";
+  };
+  return (
+    <div className="col" style={{ gap: 8 }}>
+      <div className="row" style={{ gap: 8 }}>
+        <label className="in pick">
+          <input type="file" accept="image/*" capture="environment" className="sr" onChange={pick} />
+          <Icon name="camera" size="s" /><span className="b">Take photo</span>
+        </label>
+        <label className="in pick">
+          <input type="file" accept={pdf ? "image/*,application/pdf" : "image/*"} className="sr" onChange={pick} />
+          <Icon name="upload" size="s" /><span className="b">{pdf ? "Choose file" : "Choose photo"}</span>
+        </label>
+      </div>
+      {file && (
+        <p className="s r8" style={{ minWidth: 0 }}>
+          <Icon name="file" size="s" />
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>{file.name || "Photo"}</span>
+          <button type="button" className="lnk" onClick={() => onFile(null)}>Remove</button>
+        </p>
+      )}
+    </div>
   );
 }

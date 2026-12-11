@@ -10,7 +10,7 @@ import { parse } from "../lib/validate";
 import { audit } from "../lib/audit";
 import { notify } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
-import { isHR, me, type AuthUser } from "../middleware/auth";
+import { isHR, me, topOfOrg, type AuthUser } from "../middleware/auth";
 import { saveUpload } from "./files";
 
 export const expensesRouter = Router();
@@ -79,12 +79,12 @@ expensesRouter.get("/inbox", async (req, res) => {
   const finance = await isFinance(user);
   const rows = await query(
     `SELECT ${COLUMNS} ${JOINS}
-     WHERE e.user_id <> $1 AND (
+     WHERE (e.user_id <> $1 OR $4) AND (
        (e.status = 'submitted' AND (e.approver_id = $1 OR ($2 AND e.approver_id IS NULL)))
        OR (e.status = 'approved' AND $3)
      )
      ORDER BY e.created_at LIMIT 200`,
-    [user.id, isHR(user), finance],
+    [user.id, isHR(user), finance, topOfOrg(user)],
   );
   res.json({ claims: rows.map(shape) });
 });
@@ -158,7 +158,7 @@ expensesRouter.post("/:id/approve", async (req, res) => {
   const user = me(req);
   await tx(async (client) => {
     const c = await lockClaim(client, String(req.params.id));
-    if (c.userId === user.id) throw forbidden("You can't approve your own claim.");
+    if (c.userId === user.id && !topOfOrg(user)) throw forbidden("You can't approve your own claim.");
     if (c.approverId !== user.id && !isHR(user)) throw forbidden("This claim isn't for you to approve.");
     if (c.status !== "submitted") {
       if (c.status === "approved" || c.status === "paid") return; // a repeated tap
@@ -182,7 +182,7 @@ expensesRouter.post("/:id/pay", async (req, res) => {
   if (!(await isFinance(user))) throw forbidden("Only Finance or HR can mark a claim paid.");
   await tx(async (client) => {
     const c = await lockClaim(client, String(req.params.id));
-    if (c.userId === user.id) throw forbidden("You can't mark your own claim paid.");
+    if (c.userId === user.id && !topOfOrg(user)) throw forbidden("You can't mark your own claim paid.");
     if (c.status === "paid") return;
     if (c.status !== "approved") throw conflict("NOT_APPROVED", "Only approved claims can be paid.");
     await client.query("UPDATE expense_claims SET status = 'paid', paid_by = $2, paid_at = now(), payment_ref = $3 WHERE id = $1", [c.id, user.id, reference]);
@@ -198,7 +198,7 @@ expensesRouter.post("/:id/reject", async (req, res) => {
   const finance = await isFinance(user);
   await tx(async (client) => {
     const c = await lockClaim(client, String(req.params.id));
-    if (c.userId === user.id) throw forbidden("You can't reject your own claim. Cancel it instead.");
+    if (c.userId === user.id && !topOfOrg(user)) throw forbidden("You can't reject your own claim. Cancel it instead.");
     const may = c.status === "submitted" ? c.approverId === user.id || isHR(user) : c.status === "approved" ? finance : false;
     if (c.status === "rejected") return;
     if (!may) throw c.status === "submitted" || c.status === "approved" ? forbidden("This claim isn't for you to decide.") : conflict("ALREADY_DECIDED", "This claim was already decided.");

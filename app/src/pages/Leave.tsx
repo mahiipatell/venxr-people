@@ -8,7 +8,7 @@ import { api, ApiError } from "../lib/api";
 import { useMe } from "../lib/auth";
 import { dayRange, days } from "../lib/format";
 import { formWithFile, shrinkImage } from "../lib/image";
-import { Banner, ErrorState, Field, Icon, MonthGrid, Sheet, Skeleton, Spinner, TopBar, cx, useToast } from "../components/kit";
+import { Banner, ErrorState, Field, Icon, MonthGrid, PhotoOrFile, Sheet, Skeleton, Spinner, TopBar, cx, useToast } from "../components/kit";
 
 export interface LeaveType {
   id: string;
@@ -179,11 +179,7 @@ function LeaveForm({ overview }: { overview: Overview }) {
         {quote.data?.documentRequired && (
           <div className="f">
             <span className="fl">Medical certificate</span>
-            <label className="in" style={{ borderStyle: "dashed", minHeight: 88, justifyContent: "center", flexDirection: "column", gap: 4, cursor: "pointer" }}>
-              <span className="r8 b" style={{ color: "var(--navy)" }}><Icon name={file ? "file" : "upload"} />{file ? file.name : "Upload PDF or photo"}</span>
-              <span className="s">{file ? "Tap to replace" : "Up to 10 MB"}</span>
-              <input type="file" className="sr" accept="image/*,application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-            </label>
+            <PhotoOrFile file={file} onFile={setFile} />
             <p className="hint"><Icon name="info" size="s" />Needed for {type?.name.toLowerCase()} leave longer than {type?.documentAfterDays} days. You can also add it within 2 days from My requests.</p>
           </div>
         )}

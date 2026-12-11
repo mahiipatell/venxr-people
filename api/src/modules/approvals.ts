@@ -10,7 +10,7 @@ import { parse } from "../lib/validate";
 import { todayIST } from "../lib/clock";
 import { notify } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
-import { isHR, me, type AuthUser } from "../middleware/auth";
+import { isHR, me, topOfOrg, type AuthUser } from "../middleware/auth";
 import { balanceFor } from "../services/leave";
 import { DAY_LABEL } from "./days";
 
@@ -28,19 +28,19 @@ approvalsRouter.get("/", async (req, res) => {
               l.approver_id IS NULL AS "hrQueue",
               (l.created_at AT TIME ZONE 'Asia/Kolkata')::date + 2 AS "documentDueDate"
        FROM leave_requests l JOIN users u ON u.id = l.user_id JOIN leave_types t ON t.id = l.leave_type_id
-       WHERE l.status = 'pending' AND l.user_id <> $1 AND (l.approver_id = $1 OR ($2 AND l.approver_id IS NULL))
+       WHERE l.status = 'pending' AND (l.user_id <> $1 OR $3) AND (l.approver_id = $1 OR ($2 AND l.approver_id IS NULL))
        ORDER BY l.created_at`,
-      [user.id, hr],
+      [user.id, hr, topOfOrg(user)],
     ),
     query(
       `SELECT r.group_id AS id, r.kind, r.user_id AS "userId", u.name AS "userName", u.designation, u.photo_file_id AS "photoId",
               array_agg(r.date ORDER BY r.date) AS dates, r.reason, min(r.created_at) AS "createdAt",
               bool_and(r.approver_id IS NULL) AS "hrQueue"
        FROM day_requests r JOIN users u ON u.id = r.user_id
-       WHERE r.status = 'pending' AND r.user_id <> $1 AND (r.approver_id = $1 OR ($2 AND r.approver_id IS NULL))
+       WHERE r.status = 'pending' AND (r.user_id <> $1 OR $3) AND (r.approver_id = $1 OR ($2 AND r.approver_id IS NULL))
        GROUP BY r.group_id, r.kind, r.user_id, u.name, u.designation, u.photo_file_id, r.reason
        ORDER BY min(r.created_at)`,
-      [user.id, hr],
+      [user.id, hr, topOfOrg(user)],
     ),
   ]);
   const leaveItems = await Promise.all(
@@ -85,7 +85,7 @@ async function decide(user: AuthUser, kind: string, id: string, status: "approve
 }
 
 async function assertMayDecide(user: AuthUser, requesterId: string, approverId: string | null) {
-  if (requesterId === user.id) throw forbidden("You can't approve your own request.");
+  if (requesterId === user.id && !topOfOrg(user)) throw forbidden("You can't approve your own request.");
   if (approverId !== user.id && !isHR(user)) throw forbidden("This request isn't assigned to you.");
 }
 

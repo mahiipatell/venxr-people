@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { shortDate } from "@venxr/shared/src/dates";
 import { api, fileUrl } from "../lib/api";
+import { useMe } from "../lib/auth";
 import { clock, dayList, dayRange, days, longYearDate, shortDay } from "../lib/format";
 import { formWithFile, shrinkImage } from "../lib/image";
 import { ErrorState, EmptyState, Icon, RequestStatus, Skeleton, Spinner, TopBar, type IconName, useToast } from "../components/kit";
@@ -138,6 +139,7 @@ function RequestCard({ item }: { item: Item }) {
     },
   });
 
+  const top = useMe().role === "superadmin";
   const canCancel =
     item.kind === "leave"
       ? r.status === "pending" || (r.status === "approved" && r.startDate > todayStr)
@@ -145,11 +147,12 @@ function RequestCard({ item }: { item: Item }) {
         ? ["pending", "approved"].includes(r.status) && r.dates.some((d: string) => d >= todayStr)
         : r.status === "pending";
 
+  const hrName = top ? "you · open Approvals to decide" : "HR";
   let line: string | null = null;
   if (item.status === "pending") {
     if (item.kind === "correction") line = "Waiting for HR · day shows Incomplete until then";
-    else if (item.kind === "leave") line = `Waiting for ${r.approverName ?? "HR"} · ${days(r.days)} held from your balance`;
-    else line = `Waiting for ${r.approverName ?? "HR"}`;
+    else if (item.kind === "leave") line = `Waiting for ${r.approverName ?? hrName} · ${days(r.days)} held from your balance`;
+    else line = `Waiting for ${r.approverName ?? hrName}`;
   } else if (item.status === "approved") {
     if (item.kind === "day" && r.autoApproved) line = "Approved instantly";
     else line = `Approved${r.decidedByName ? ` by ${r.decidedByName}` : ""}${r.decidedAt ? ` on ${shortDate(String(r.decidedAt).slice(0, 10))}` : ""}`;
@@ -187,10 +190,16 @@ function RequestCard({ item }: { item: Item }) {
       {(upload.error || cancel.error) && <p className="errt" role="alert"><Icon name="warn" size="s" />{(upload.error ?? cancel.error)!.message}</p>}
       <div className="r8 wrap">
         {item.kind === "leave" && r.documentNeeded && (
-          <label className="btn sm" style={{ cursor: "pointer" }}>
-            {upload.isPending ? <Spinner white /> : <Icon name="upload" size="s" />}Add certificate
-            <input type="file" className="sr" accept="image/*,application/pdf" onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} />
-          </label>
+          <>
+            <label className="btn sm" style={{ cursor: "pointer" }}>
+              {upload.isPending ? <Spinner white /> : <Icon name="camera" size="s" />}Photo of certificate
+              <input type="file" className="sr" accept="image/*" capture="environment" onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} />
+            </label>
+            <label className="btn sm sec" style={{ cursor: "pointer" }}>
+              <Icon name="upload" size="s" />Choose file
+              <input type="file" className="sr" accept="image/*,application/pdf" onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])} />
+            </label>
+          </>
         )}
         {canCancel && (
           <button className="btn sm sec" disabled={cancel.isPending} onClick={() => cancel.mutate()}>

@@ -65,7 +65,7 @@ export default function MyAttendance() {
 
   return (
     <>
-      <TopBar title="My attendance" />
+      <TopBar title="My attendance" back />
       <main className="bd pb">
         {q.isPending ? (
           <Skeleton h={360} />

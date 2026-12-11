@@ -588,3 +588,15 @@ textarea.in{min-height:96px}
   .main .chipsel{flex:1 1 calc(50% - 4px);min-width:0}
   .head .t1{font-size:26px;line-height:32px}
 }
+
+/* HR admin on phones: clear of the status bar, with a full-size back button like every other page. */
+@media (max-width:700px){
+  .mtop{padding:16px 16px 12px;padding-top:max(16px,env(safe-area-inset-top))}
+  .mtop .mhead{display:flex;align-items:center;gap:12px;min-height:48px}
+  .mtop .mhead h1{margin:0;font:700 18px/26px var(--jakarta)}
+  .mtop .mhead .sub{margin:0;font:400 12px/16px var(--poppins);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mtop .ib{background:rgba(255,255,255,.08);color:#fff}
+  :root:not([data-theme=dark]) .mtop .ib{background:rgba(42,46,92,.06);color:var(--soft-ink)}
+  .mtop .links a{line-height:36px}
+}
+.in.pick{flex:1;border-style:dashed;justify-content:center;gap:8px;cursor:pointer;min-height:48px}

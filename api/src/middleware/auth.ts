@@ -61,6 +61,8 @@ export function me(req: Request): AuthUser {
 }
 
 export const isHR = (u: AuthUser) => u.role === "hr" || u.role === "superadmin";
+/** The super-admin has no one above them, so their own requests come back to them to decide. */
+export const topOfOrg = (u: AuthUser) => u.role === "superadmin";
 
 export function requireRole(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
