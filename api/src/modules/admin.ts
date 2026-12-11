@@ -9,7 +9,7 @@ import { me } from "../middleware/auth";
 
 export const adminRouter = Router();
 
-const LOCATION_COLUMNS = `id, name, type, address, lat, lng, radius_m AS "radiusM", active`;
+const LOCATION_COLUMNS = `id, name, type, address, lat, lng, radius_m AS "radiusM", corners, active`;
 
 adminRouter.get("/locations", async (_req, res) => {
   res.json({ locations: await query(`SELECT ${LOCATION_COLUMNS} FROM locations WHERE deleted_at IS NULL ORDER BY active DESC, type, name`) });
@@ -22,9 +22,9 @@ adminRouter.post("/locations", async (req, res) => {
     throw badRequest("NO_PIN", "Set the map pin before switching a location on.");
   }
   const row = await one(
-    `INSERT INTO locations (name, type, address, lat, lng, radius_m, active) VALUES ($1, $2, $3, $4, $5, $6, $7)
+    `INSERT INTO locations (name, type, address, lat, lng, radius_m, active, corners) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      RETURNING ${LOCATION_COLUMNS}`,
-    [input.name, input.type, input.address, input.lat, input.lng, input.radiusM, input.active],
+    [input.name, input.type, input.address, input.lat, input.lng, input.radiusM, input.active, input.corners ? JSON.stringify(input.corners) : null],
   );
   await audit(actor.id, "create", "location", row.id, null, input);
   res.status(201).json(row);
@@ -40,9 +40,9 @@ adminRouter.patch("/locations/:id", async (req, res) => {
     throw badRequest("NO_PIN", "Set the map pin before switching a location on.");
   }
   const row = await one(
-    `UPDATE locations SET name = $2, type = $3, address = $4, lat = $5, lng = $6, radius_m = $7, active = $8
+    `UPDATE locations SET name = $2, type = $3, address = $4, lat = $5, lng = $6, radius_m = $7, active = $8, corners = $9
      WHERE id = $1 RETURNING ${LOCATION_COLUMNS}`,
-    [before.id, next.name, next.type, next.address, next.lat, next.lng, next.radiusM, next.active],
+    [before.id, next.name, next.type, next.address, next.lat, next.lng, next.radiusM, next.active, next.corners ? JSON.stringify(next.corners) : null],
   );
   await audit(actor.id, "update", "location", before.id, before, input);
   res.json(row);

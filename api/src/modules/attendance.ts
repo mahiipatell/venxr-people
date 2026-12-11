@@ -11,7 +11,7 @@ import {
   checkInSchema,
   checkOutSchema,
   correctionSchema,
-  distanceMeters,
+  distanceMeters, metresOutside,
   istDateTime,
   shortDate,
   toISTTime,
@@ -54,7 +54,7 @@ attendanceRouter.get("/today", async (req, res) => {
       [user.id, today],
     ),
     query(
-      `SELECT id, name, type, lat, lng, radius_m AS "radiusM" FROM locations WHERE active ORDER BY type, name`,
+      `SELECT id, name, type, lat, lng, radius_m AS "radiusM", corners FROM locations WHERE active ORDER BY type, name`,
     ),
     one("SELECT version FROM consents WHERE user_id = $1 AND kind = 'location'", [user.id]),
     one<{ kind: string }>(
@@ -157,21 +157,21 @@ attendanceRouter.post("/check-in", async (req, res) => {
     if (input.accuracy > MAX_GPS_ACCURACY_M) {
       throw badRequest("WEAK_GPS", "Weak GPS signal. Step near a window and try again.", { accuracy: input.accuracy });
     }
-    const locations = await query<{ id: string; name: string; type: "office" | "client"; lat: number; lng: number; radiusM: number }>(
-      `SELECT id, name, type, lat, lng, radius_m AS "radiusM" FROM locations WHERE active`,
+    const locations = await query<{ id: string; name: string; type: "office" | "client"; lat: number; lng: number; radiusM: number; corners: [number, number][] | null }>(
+      `SELECT id, name, type, lat, lng, radius_m AS "radiusM", corners FROM locations WHERE active`,
     );
     if (locations.length === 0) throw badRequest("NO_LOCATIONS", "No office location is set up yet. Ask HR.");
     const withDistance = locations
-      .map((l) => ({ ...l, distance: distanceMeters(input.lat, input.lng, l.lat, l.lng) }))
+      .map((l) => ({ ...l, distance: metresOutside(input.lat, input.lng, l) }))
       .sort((a, b) => a.distance - b.distance);
     const chosen = input.locationId ? withDistance.find((l) => l.id === input.locationId) : withDistance[0];
     if (!chosen) throw badRequest("BAD_LOCATION", "That location isn't available. Pick another one.");
-    if (chosen.distance > chosen.radiusM) {
+    if (chosen.distance > 0) {
       const approved = await remoteReason(user.id, today);
       throw new AppError(
         400,
         "OUTSIDE",
-        `You're ${Math.round(chosen.distance)} m from ${chosen.name}. Move closer${approved ? " or check in as WFH" : " or request WFH"}.`,
+        `You're ${Math.round(chosen.distance)} m outside ${chosen.name}. Move closer${approved ? " or check in as WFH" : " or request WFH"}.`,
         { distance: Math.round(chosen.distance), locationName: chosen.name },
       );
     }
@@ -233,18 +233,18 @@ attendanceRouter.post("/ping", async (req, res) => {
   const hour = Number(new Date(+now() + 330 * 60_000).toISOString().slice(11, 13));
   if (hour < 8 || hour >= 20) return none("outside_hours");
   const today = todayIST();
-  const locations = await query<{ id: string; name: string; type: string; lat: number; lng: number; radiusM: number }>(
-    `SELECT id, name, type, lat, lng, radius_m AS "radiusM" FROM locations WHERE active`,
+  const locations = await query<{ id: string; name: string; type: string; lat: number; lng: number; radiusM: number; corners: [number, number][] | null }>(
+    `SELECT id, name, type, lat, lng, radius_m AS "radiusM", corners FROM locations WHERE active`,
   );
   if (!locations.length) return none("no_locations");
-  const near = locations.map((l) => ({ ...l, d: distanceMeters(lat, lng, l.lat, l.lng) })).sort((a, b) => a.d - b.d)[0]!;
+  const near = locations.map((l) => ({ ...l, out: metresOutside(lat, lng, l) })).sort((a, b) => a.out - b.out)[0]!;
   const margin = Math.min(accuracy, 50);
   const open = await one<{ id: string; mode: string }>(
     "SELECT id, mode FROM attendance_sessions WHERE user_id = $1 AND status = 'open'",
     [user.id],
   );
   if (open) {
-    if ((open.mode === "office" || open.mode === "client") && near.d > near.radiusM + margin) {
+    if ((open.mode === "office" || open.mode === "client") && near.out > margin) {
       await query(
         `UPDATE attendance_sessions SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed', auto_out = true,
                 minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int
@@ -255,7 +255,7 @@ attendanceRouter.post("/ping", async (req, res) => {
     }
     return none("still_in");
   }
-  if (near.d > Math.max(0, near.radiusM - margin)) return none("outside");
+  if (near.out > 0) return none("outside");
   const last = await one<{ autoOut: boolean }>(
     `SELECT auto_out AS "autoOut" FROM attendance_sessions WHERE user_id = $1 AND work_date = $2 ORDER BY in_at DESC LIMIT 1`,
     [user.id, today],

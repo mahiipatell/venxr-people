@@ -17,6 +17,7 @@ interface Loc {
   lat: number | null;
   lng: number | null;
   radiusM: number;
+  corners?: [number, number][] | null;
   active: boolean;
 }
 const BLANK: Loc = { name: "", type: "office", address: "", lat: 18.5204, lng: 73.8567, radiusM: 100, active: true };
@@ -35,7 +36,7 @@ export function Locations() {
 
   const save = useMutation({
     mutationFn: (l: Loc) => {
-      const body = { name: l.name.trim(), type: l.type, address: l.address.trim(), lat: l.lat, lng: l.lng, radiusM: l.radiusM, active: l.active };
+      const body = { name: l.name.trim(), type: l.type, address: l.address.trim(), lat: l.lat, lng: l.lng, radiusM: l.radiusM, active: l.active, corners: l.corners?.length === 4 ? l.corners : null };
       return l.id ? api<Loc>(`/admin/locations/${l.id}`, { method: "PATCH", body }) : api<Loc>("/admin/locations", { body });
     },
     onSuccess: (saved) => {
@@ -80,7 +81,7 @@ export function Locations() {
                 <span className="ico m"><Icon name={l.type === "office" ? "building" : "pin"} /></span>
                 <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
                   <span className="p b">{l.name}</span>
-                  <span className="s">{l.type === "office" ? "Office" : "Client site"} · {l.radiusM} m radius</span>
+                  <span className="s">{l.type === "office" ? "Office" : "Client site"} · {l.corners?.length === 4 ? "4-corner boundary" : `${l.radiusM} m radius`}</span>
                   {l.address && <span className="s">{l.address}</span>}
                 </span>
                 {!l.active && <Status tone="gry">Off</Status>}
@@ -96,13 +97,41 @@ export function Locations() {
                 <h2 className="t2">{sel.id ? sel.name || "Location" : "New location"}</h2>
                 <span className="r8 s">Active <button className={cx("tog", !sel.active && "offt")} aria-label="Active" aria-pressed={sel.active} onClick={() => setSel({ ...sel, active: !sel.active })} /></span>
               </div>
-              <MapPicker loc={sel} onMove={(lat, lng) => setSel((s) => (s ? { ...s, lat, lng } : s))} />
+              <div className="seg" role="radiogroup" aria-label="Office boundary">
+                {([["circle", "Circle (radius)"], ["corners", "4 corners"]] as const).map(([v, l]) => {
+                  const on = v === "corners" ? sel.corners != null : sel.corners == null;
+                  return <button key={v} role="radio" aria-checked={on} className={on ? "on" : ""} onClick={() => setSel({ ...sel, corners: v === "corners" ? (sel.corners ?? []) : null })}>{l}</button>;
+                })}
+              </div>
+              {sel.corners != null && (
+                <p className="hint">
+                  <Icon name="info" size="s" />
+                  {sel.corners.length < 4 ? `Tap corner ${sel.corners.length + 1} of 4 on the map.` : "Boundary set. Tap the map again to start over."}
+                  {sel.corners.length > 0 && <button className="lnk" style={{ fontSize: 12, marginLeft: 8 }} onClick={() => setSel({ ...sel, corners: [] })}>Clear</button>}
+                </p>
+              )}
+              <MapPicker
+                loc={sel}
+                onMove={(lat, lng) =>
+                  setSel((s) => {
+                    if (!s) return s;
+                    if (s.corners == null) return { ...s, lat, lng };
+                    const next: [number, number][] = s.corners.length >= 4 ? [[lat, lng]] : [...s.corners, [lat, lng]];
+                    // The pin sits in the middle of the 4 corners.
+                    const mid = next.length === 4 ? { lat: Number((next.reduce((a, c) => a + c[0], 0) / 4).toFixed(6)), lng: Number((next.reduce((a, c) => a + c[1], 0) / 4).toFixed(6)) } : {};
+                    return { ...s, ...mid, corners: next };
+                  })
+                }
+              />
+              {sel.corners?.length === 4 && (
+                <p className="s">{sel.corners.map((c, i) => `${i + 1}: ${c[0].toFixed(5)}, ${c[1].toFixed(5)}`).join("  ·  ")}</p>
+              )}
               <UseHere onFix={(lat, lng) => setSel((s) => (s ? { ...s, lat, lng } : s))} />
-              <div className="f">
+              {sel.corners == null && <div className="f">
                 <div className="r8 sp"><span className="fl">Check-in radius</span><span className="p b">{sel.radiusM} m{sel.radiusM === 100 ? " (default)" : ""}</span></div>
                 <input type="range" min={50} max={500} step={10} value={Math.min(500, Math.max(50, sel.radiusM))} onChange={(e) => setSel({ ...sel, radiusM: Number(e.target.value) })} aria-label="Check-in radius in metres" style={{ width: "100%", accentColor: "var(--navy)" }} />
                 <div className="r8 sp"><span className="s">50 m · stricter</span><span className="s">500 m · looser</span></div>
-              </div>
+              </div>}
               <div className="grid2">
                 <Field label="Name" required htmlFor="ln"><input id="ln" className="in" value={sel.name} onChange={(e) => setSel({ ...sel, name: e.target.value })} placeholder="Venxr Pune office" /></Field>
                 <div className="f">
@@ -181,6 +210,7 @@ function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: numbe
   const map = useRef<L.Map | null>(null);
   const marker = useRef<L.Marker | null>(null);
   const circle = useRef<L.Circle | null>(null);
+  const poly = useRef<L.Polygon | null>(null);
   const moveRef = useRef(onMove);
   moveRef.current = onMove;
   const lat = loc.lat ?? BLANK.lat!;
@@ -201,6 +231,7 @@ function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: numbe
     map.current = m;
     marker.current = mk;
     circle.current = c;
+    poly.current = L.polygon([], { color: "#050545", weight: 2, dashArray: "6 6", fillColor: "#83C2F8", fillOpacity: 0.25 }).addTo(m);
     return () => {
       m.remove();
       map.current = null;
@@ -211,9 +242,11 @@ function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: numbe
   useEffect(() => {
     marker.current?.setLatLng([lat, lng]);
     circle.current?.setLatLng([lat, lng]);
-    circle.current?.setRadius(loc.radiusM);
+    circle.current?.setRadius(loc.corners != null ? 0 : loc.radiusM);
+    circle.current?.setStyle({ opacity: loc.corners != null ? 0 : 1, fillOpacity: loc.corners != null ? 0 : 0.2 });
+    poly.current?.setLatLngs(loc.corners ?? []);
     if (map.current && !map.current.getBounds().contains([lat, lng])) map.current.setView([lat, lng], map.current.getZoom());
-  }, [lat, lng, loc.radiusM]);
+  }, [lat, lng, loc.radiusM, loc.corners]);
 
   // A different location was picked from the list: recentre on it.
   useEffect(() => {

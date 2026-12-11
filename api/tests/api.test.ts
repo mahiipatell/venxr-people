@@ -106,7 +106,7 @@ describe("US4/US5 GPS attendance", () => {
   it("refuses a check-in outside the geofence, saying how far", async () => {
     const r = await emp2.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat + 0.00306, lng: OFFICE.lng, accuracy: 20 });
     expect(r.status).toBe(400);
-    expect(r.body.message).toBe("You're 340 m from Venxr Pune office. Move closer or request WFH.");
+    expect(r.body.message).toBe("You're 240 m outside Venxr Pune office. Move closer or request WFH.");
   });
 
   it("refuses WFH check-in without approved WFH", async () => {

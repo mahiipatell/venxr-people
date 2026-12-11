@@ -292,3 +292,18 @@ describe("Live tracking while the app is open", () => {
     expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.why).toBe("outside_hours");
   });
 });
+
+describe("Office boundary with 4 corners", () => {
+  it("uses the 4-corner shape instead of the circle", async () => {
+    const d = 0.002; // about 220 m each way: wider than the 100 m circle
+    await pool.query(`UPDATE locations SET corners = $1::jsonb WHERE active`, [JSON.stringify([[OFFICE.lat - d, OFFICE.lng - d], [OFFICE.lat - d, OFFICE.lng + d], [OFFICE.lat + d, OFFICE.lng + d], [OFFICE.lat + d, OFFICE.lng - d]])]);
+    at("2026-12-28T05:00:00Z"); // Mon 10:30 AM IST
+    const inn = await emp.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat + 0.0015, lng: OFFICE.lng, accuracy: 10 });
+    expect(inn.status).toBe(201); // ~165 m from the pin: outside the old circle, inside the rectangle
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat - 0.0018, lng: OFFICE.lng + 0.0018, accuracy: 10 })).body.action).toBe("none");
+    expect((await emp.post("/attendance/ping", { lat: OFFICE.lat + 0.004, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_out");
+    const far = await emp.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat + 0.004, lng: OFFICE.lng, accuracy: 10 });
+    expect(far.body.code).toBe("OUTSIDE");
+    await pool.query(`UPDATE locations SET corners = NULL`);
+  });
+});

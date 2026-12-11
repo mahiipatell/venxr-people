@@ -164,6 +164,8 @@ export const locationSchema = z.object({
   lat: z.number().min(-90).max(90).nullable(),
   lng: z.number().min(-180).max(180).nullable(),
   radiusM: z.number().int().min(30).max(2000).default(100),
+  /** Optional boundary: 4 corner points [lat, lng]. When set, it replaces the circle. */
+  corners: z.array(z.tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])).length(4, "Set all 4 corners").nullable().optional(),
   active: z.boolean().default(true),
 });
 
