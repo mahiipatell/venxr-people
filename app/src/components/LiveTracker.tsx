@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useToast } from "./kit";
 
-const EVERY_MS = 2 * 60_000;
+const EVERY_MS = 60_000;
 const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>("BackgroundGeolocation");
 const istHour = () => Number(new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 13));
 

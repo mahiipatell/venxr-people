@@ -74,9 +74,10 @@ export default function Home() {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!data?.open) return;
-    const t = setInterval(() => tick((n) => n + 1), 15_000);
+    // Tick every second while paused (the "outside for" timer), every 15 s otherwise.
+    const t = setInterval(() => tick((n) => n + 1), data?.open?.pausedAt ? 1000 : 15_000);
     return () => clearInterval(t);
-  }, [data?.open]);
+  }, [data?.open, data?.open?.pausedAt]);
   // Time outside the office boundary doesn't count: subtract finished pauses and the one running now.
   const pausedNow = data?.open?.pausedAt ? Math.max(0, Math.floor((Date.now() + offset - new Date(data.open.pausedAt).getTime()) / 60_000)) : 0;
   const pausedTotal = (data?.open?.pausedMinutes ?? 0) + pausedNow;
@@ -233,12 +234,8 @@ export default function Home() {
                   <Icon name="check" size="s" />
                   Checked in at {clock(data.open.inAt)} · {data.open.locationName?.replace(/ office$/, "") ?? MODE_LABEL[data.open.mode]}
                 </p>
-                {(data.open.pausedAt || pausedTotal > 0) && (
-                  <p className="s" style={{ textAlign: "center", color: data.open.pausedAt ? "var(--amber-ink, #634700)" : undefined }}>
-                    {data.open.pausedAt ? `Paused since ${clock(data.open.pausedAt)}: you're outside the office area. It resumes when you're back. ` : ""}
-                    Paused {hhmm(pausedTotal)} today
-                  </p>
-                )}
+                {data.open.pausedAt && <OutsideTimer since={data.open.pausedAt} offset={offset} />}
+                {(data.open.pausedAt || pausedTotal > 0) && <PauseLog sessionId={data.open.id} pausedAt={data.open.pausedAt ?? null} totalMinutes={pausedTotal} />}
               </>
             ) : offline ? (
               <Ring size="big">
@@ -467,4 +464,39 @@ function nextShift(today: string) {
   const d = new Date(`${today}T00:00:00Z`);
   do d.setUTCDate(d.getUTCDate() + 1); while ([0, 6].includes(d.getUTCDay()));
   return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** Live "outside for 12:34" while the check-in is paused; it resumes by itself on return. */
+function OutsideTimer({ since, offset }: { since: string; offset: number }) {
+  const secs = Math.max(0, Math.floor((Date.now() + offset - new Date(since).getTime()) / 1000));
+  const h = Math.floor(secs / 3600), m = Math.floor((secs % 3600) / 60), sec = secs % 60;
+  const t = `${h ? `${h}:` : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(sec).padStart(2, "0")}`;
+  return (
+    <div className="ban warn" role="timer" aria-live="off" style={{ alignItems: "center" }}>
+      <Icon name="clock" />
+      <div className="col" style={{ gap: 0, flex: 1 }}>
+        <p className="p b">Check-in paused · outside for {t}</p>
+        <p className="s">Went out at {new Date(since).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })}. It resumes by itself when you're back in the office.</p>
+      </div>
+    </div>
+  );
+}
+
+/** Today's pauses: out at, back at, how long. */
+function PauseLog({ sessionId, pausedAt, totalMinutes }: { sessionId: string; pausedAt: string | null; totalMinutes: number }) {
+  const q = useQuery({
+    queryKey: ["pauses", sessionId, pausedAt],
+    queryFn: () => api<{ pauses: { startedAt: string; endedAt: string | null; minutes: number }[] }>(`/attendance/sessions/${sessionId}/pauses`),
+  });
+  const t = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  const list = q.data?.pauses ?? [];
+  if (!list.length) return null;
+  return (
+    <div className="col" style={{ gap: 4 }}>
+      <p className="s b" style={{ color: "var(--navy)" }}>Out of office today · {Math.floor(totalMinutes / 60)}h {String(totalMinutes % 60).padStart(2, "0")}m</p>
+      {list.map((p, i) => (
+        <p key={i} className="s">Out {t(p.startedAt)} → {p.endedAt ? `back ${t(p.endedAt)} · ${p.minutes} min` : "still outside"}</p>
+      ))}
+    </div>
+  );
 }
