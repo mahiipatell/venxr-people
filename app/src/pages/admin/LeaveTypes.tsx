@@ -1,6 +1,7 @@
 // Leave-type configurator for HR and the super-admin: create, edit and delete leave types
 // without the tech team. A type either uses the shared yearly balance (Casual, Sick) or has
 // its own allowance: so many days every month, quarter, half-year or year.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { EMPLOYMENT_LABELS, EMPLOYMENT_TYPES, LEAVE_FREQUENCIES, LEAVE_FREQUENCY_LABELS } from "@venxr/shared";
@@ -81,7 +82,7 @@ export function LeaveTypeSheet({ type, onClose }: { type: LeaveTypeRow | null; o
 
   const save = useMutation({
     mutationFn: () => (type ? api(`/hr/leave-types/${type.id}`, { method: "PATCH", body: body() }) : api("/hr/leave-types", { body: body() })),
-    onSuccess: () => { refresh(); toast({ text: type ? `${f.name.trim()} saved. Applies from the next request.` : `${f.name.trim()} leave added. People can apply for it now.`, wide: true }); onClose(); },
+    onSuccess: () => { refresh(); toast({ text: type ? `${f.name.trim()} saved. Applies from the next request.` : `${leaveName(f.name, true)} added. People can apply for it now.`, wide: true }); onClose(); },
   });
   const del = useMutation({
     mutationFn: () => api<{ removed: boolean }>(`/hr/leave-types/${type!.id}`, { method: "DELETE" }),

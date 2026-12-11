@@ -2,6 +2,7 @@
 // The server, not the phone, decides whether a check-in is inside the geofence.
 import { Router } from "express";
 import { shiftHours } from "../lib/shift";
+import { remoteReason } from "../lib/wfhPolicy";
 import {
   CORRECTION_WINDOW_DAYS,
   MAX_GPS_ACCURACY_M,
@@ -75,6 +76,7 @@ attendanceRouter.get("/today", async (req, res) => {
     ),
     one<{ name: string }>("SELECT name FROM holidays WHERE date = $1", [today]),
   ]);
+  const wfhWhy = await remoteReason(user.id, today);
   const open = sessions.find((s) => s.status === "open") ?? null;
   const closedMinutes = sessions
     .filter((s) => s.workDate === today && s.status !== "open")
@@ -87,7 +89,8 @@ attendanceRouter.get("/today", async (req, res) => {
     closedMinutes,
     locations,
     consentGiven: Boolean(consent && consent.version >= LOCATION_CONSENT_VERSION),
-    approvedDay: dayReq ? (dayReq.kind === "on_duty" ? "on_duty" : "wfh") : null,
+    approvedDay: dayReq?.kind === "on_duty" ? "on_duty" : wfhWhy ? "wfh" : null,
+    wfhWhy,
     leaveToday: leave ? { half: leave.half, typeName: leave.typeName } : null,
     missedCheckouts: missed,
     holiday: holiday?.name ?? null,
@@ -164,10 +167,7 @@ attendanceRouter.post("/check-in", async (req, res) => {
     const chosen = input.locationId ? withDistance.find((l) => l.id === input.locationId) : withDistance[0];
     if (!chosen) throw badRequest("BAD_LOCATION", "That location isn't available. Pick another one.");
     if (chosen.distance > chosen.radiusM) {
-      const approved = await one(
-        "SELECT 1 FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved'",
-        [user.id, today],
-      );
+      const approved = await remoteReason(user.id, today);
       throw new AppError(
         400,
         "OUTSIDE",
@@ -178,15 +178,14 @@ attendanceRouter.post("/check-in", async (req, res) => {
     mode = chosen.type === "client" ? "client" : "office";
     locationId = chosen.id;
   } else {
-    const kinds = input.mode === "wfh" ? ["wfh", "wh_wfh"] : ["on_duty"];
-    const approved = await one(
-      "SELECT 1 FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved' AND kind = ANY($3)",
-      [user.id, today, kinds],
-    );
+    const approved =
+      input.mode === "wfh"
+        ? await remoteReason(user.id, today)
+        : await one("SELECT 1 FROM day_requests WHERE user_id = $1 AND date = $2 AND status = 'approved' AND kind = 'on_duty'", [user.id, today]);
     if (!approved) {
       throw forbidden(
         input.mode === "wfh"
-          ? "You don't have approved WFH today. Check in at the office or request WFH."
+          ? "Today isn't a WFH day for you (Wednesday, or approved WFH). Check in at the office."
           : "You don't have an approved On duty day today.",
       );
     }

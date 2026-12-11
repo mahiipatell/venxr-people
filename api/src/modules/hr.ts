@@ -129,6 +129,7 @@ hrRouter.get("/leave-preview", async (req, res) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(joiningDate)) throw badRequest("JOINING_DATE", "Pick a joining date.");
   const settings = await leaveSettings();
   const auto = autoOpeningBalance({
+    intern: req.query.employmentType === "intern",
     joiningDate,
     probationEndDate: /^\d{4}-\d{2}-\d{2}$/.test(probation) ? probation : null,
     today: todayIST(),
@@ -139,7 +140,7 @@ hrRouter.get("/leave-preview", async (req, res) => {
     credited: auto.credited,
     carriedOver: auto.carriedOver,
     months: auto.months,
-    perYear: settings.monthlyCredit * 12,
+    perYear: req.query.employmentType === "intern" ? settings.probationCredit * 12 : settings.monthlyCredit * 12,
     wfhPerMonth: WFH_PER_MONTH,
     womensHealthPerMonth: gender === "female" ? WH_WFH_PER_MONTH : 0,
   });
@@ -151,7 +152,7 @@ hrRouter.post("/employees", async (req, res) => {
   if (input.role !== "employee" && actor.role !== "superadmin") throw forbidden("Only a super-admin can add HR admins.");
   if (!isAllowedEmail(input.email)) throw badRequest("EMAIL_DOMAIN", `Use an email ending ${allowedDomainsText()}.`);
   if (input.leaveBalanceToday !== undefined) {
-    const auto = autoOpeningBalance({ joiningDate: input.joiningDate, probationEndDate: input.probationEndDate || null, today: todayIST(), settings: await leaveSettings() }).balance;
+    const auto = autoOpeningBalance({ joiningDate: input.joiningDate, probationEndDate: input.probationEndDate || null, today: todayIST(), intern: input.employmentType === "intern", settings: await leaveSettings() }).balance;
     if (input.leaveBalanceToday > auto) {
       throw badRequest("BALANCE_TOO_HIGH", `The app works out ${auto} days from the joining date. A manual balance can't be more than that.`, {
         fields: { leaveBalanceToday: `Can't be more than ${auto} days.` },

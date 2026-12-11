@@ -140,23 +140,24 @@ describe("US4/US5 GPS attendance", () => {
 });
 
 describe("US7/US8 leave", () => {
-  it("works out the balance: 24 upfront for the year plus carry-over", async () => {
-    // Joined Jan 2025: 3 carried into April 2026, plus the year's 24 given upfront = 27
+  it("works out the balance: 2 credited each month plus carry-over (Leave Policy)", async () => {
+    // Joined Jan 2025: 3 carried into April 2026, plus 9 months x 2 credited by December = 21
     const r = await emp.get("/leave/overview");
     expect(r.body.balance.carriedOver).toBe(3);
-    expect(r.body.balance.available).toBe(27);
+    expect(r.body.balance.available).toBe(21);
   });
 
-  it("enforces the 7-day notice for casual leave", async () => {
-    const r = await emp.post("/leave/quote", { leaveTypeId: casualId, startDate: "2026-12-15", endDate: "2026-12-15" });
+  it("needs a week's notice for earned leave of 3 or more days, not for shorter", async () => {
+    const r = await emp.post("/leave/quote", { leaveTypeId: casualId, startDate: "2026-12-14", endDate: "2026-12-16" });
     expect(r.status).toBe(400);
-    expect(r.body.message).toBe("Casual leave needs 7 days' notice. The earliest date is 17 Dec.");
+    expect(r.body.message).toBe("Earned leave of 3 or more days needs 7 days' notice. The earliest start is 17 Dec.");
+    expect((await emp.post("/leave/quote", { leaveTypeId: casualId, startDate: "2026-12-11", endDate: "2026-12-11" })).status).toBe(200);
   });
 
-  it("caps casual leave at 3 days per request", async () => {
-    const r = await emp.post("/leave/quote", { leaveTypeId: casualId, startDate: "2026-12-17", endDate: "2026-12-22" });
-    expect(r.status).toBe(400);
-    expect(r.body.code).toBe("TOO_LONG");
+  it("allows half days only for earned leave", async () => {
+    expect((await emp.post("/leave/quote", { leaveTypeId: casualId, startDate: "2026-12-11", endDate: "2026-12-11", half: "first" })).body.days).toBe(0.5);
+    const r = await emp.post("/leave/quote", { leaveTypeId: sickId, startDate: "2026-12-11", endDate: "2026-12-11", half: "first" });
+    expect(r.body.code).toBe("NO_HALF_DAY");
   });
 
   it("asks for a document for sick leave over 3 days", async () => {
@@ -180,7 +181,7 @@ describe("US7/US8 leave", () => {
   it("holds pending days and blocks overlaps", async () => {
     const o = await emp.get("/leave/overview");
     expect(o.body.balance.held).toBe(2);
-    expect(o.body.balance.available).toBe(25);
+    expect(o.body.balance.available).toBe(19);
     const r = await emp.post("/leave", { leaveTypeId: sickId, startDate: "2026-12-18", endDate: "2026-12-18", reason: "Unwell today" });
     expect(r.status).toBe(409);
     expect(r.body.message).toBe("You already have leave on 18 Dec.");
@@ -201,20 +202,29 @@ describe("US7/US8 leave", () => {
     const loser = a.status === 409 ? a : b;
     expect(loser.body.message).toMatch(/^Already approved by /);
     const notes = await emp.get("/notifications");
-    expect(notes.body.items[0].title).toBe("Your casual leave was approved");
+    expect(notes.body.items[0].title).toBe("Your earned leave was approved");
     const o = await emp.get("/leave/overview");
     expect(o.body.balance.used).toBe(2);
-    expect(o.body.balance.available).toBe(25);
+    expect(o.body.balance.available).toBe(19);
   });
 });
 
-describe("US9 WFH, women's health and On duty", () => {
-  it("limits regular WFH to 2 days a month", async () => {
-    const ok = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-14", "2026-12-15"], reason: "Home repairs" });
+describe("US9 WFH (WFH Policy): Extended WFH, Women Wellness and On duty", () => {
+  it("Extended WFH: one stretch, a week's notice, 7 working days in 1 stretch until March 2027", async () => {
+    const early = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-14"], reason: "Family function" });
+    expect(early.body.code).toBe("NOTICE");
+    const gap = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-21", "2026-12-23"], reason: "Family function" });
+    expect(gap.body.code).toBe("NOT_A_STRETCH");
+    // 21 Dec to 31 Dec is 8 working days (25 Dec is a holiday): more than the 7 allowed.
+    const eight = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2026-12-31"], reason: "Family function" });
+    expect(eight.body.code).toBe("NO_DAYS_LEFT");
+    const ok = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-28", "2026-12-29"], reason: "Family function" });
     expect(ok.status).toBe(201);
-    const third = await emp2.post("/days", { kind: "wfh", dates: ["2026-12-16"], reason: "Home repairs" });
-    expect(third.status).toBe(400);
-    expect(third.body.message).toBe("You've used your 2 WFH days for December.");
+    expect(ok.body.status).toBe("pending");
+    const second = await emp2.post("/days", { kind: "wfh", dates: ["2027-01-11"], reason: "Another stretch" });
+    expect(second.body.code).toBe("NO_STRETCH_LEFT");
+    const usage = (await emp2.get("/days/mine")).body.usage.extended;
+    expect(usage).toMatchObject({ used: 6, limit: 7, stretchesUsed: 1, stretches: 1 });
   });
 
   it("blocks leave and WFH on the same day", async () => {
@@ -222,45 +232,38 @@ describe("US9 WFH, women's health and On duty", () => {
     expect(r.status).toBe(409);
   });
 
-  it("offers women's health days only to employees whose gender is Female", async () => {
-    const r = await emp2.post("/days", { kind: "wh_wfh", dates: ["2026-12-21"] });
+  it("offers Women Wellness WFH only to women", async () => {
+    const r = await emp2.post("/days", { kind: "wh_wfh", dates: ["2026-12-10"] });
     expect(r.status).toBe(403);
   });
 
-  it("sends women's health WFH to the manager; only a female approver sees the reason", async () => {
+  it("Women Wellness WFH: same day, 2 a month, no carry-over", async () => {
+    const future = await emp.post("/days", { kind: "wh_wfh", dates: ["2026-12-14"] });
+    expect(future.body.code).toBe("SAME_DAY");
+    await pool.query(
+      `INSERT INTO day_requests (group_id, user_id, kind, date, status) VALUES (gen_random_uuid(), $1, 'wh_wfh', '2026-12-07', 'approved'),
+       (gen_random_uuid(), $1, 'wh_wfh', '2026-12-08', 'approved')`,
+      [ids.emp],
+    );
+    const third = await emp.post("/days", { kind: "wh_wfh", dates: ["2026-12-10"] });
+    expect(third.body.code).toBe("MONTH_LIMIT");
+    await pool.query("DELETE FROM day_requests WHERE user_id = $1 AND kind = 'wh_wfh'", [ids.emp]);
+  });
+
+  it("Women Wellness WFH needs no approval; HR is told, the manager hears only 'working from home'", async () => {
     const r = await emp.post("/days", { kind: "wh_wfh", dates: ["2026-12-10"], reason: "Period cramps" });
     expect(r.status).toBe(201);
-    expect(r.body.status).toBe("pending");
-
-    // A manager who isn't female sees "WFH for women's health" and no reason.
-    const male = (await mgr.get("/approvals")).body.items.find((i: { id: string }) => i.id === r.body.groupId);
-    expect(male).toMatchObject({ label: "WFH for women's health", reason: "", reasonHidden: true, womensHealth: true });
-    expect(JSON.stringify(male)).not.toMatch(/cramps/i);
-
-    // A female manager sees the actual reason.
-    await pool.query("UPDATE users SET gender = 'female' WHERE id = $1", [ids.mgr]);
-    const female = (await mgr.get("/approvals")).body.items.find((i: { id: string }) => i.id === r.body.groupId);
-    expect(female).toMatchObject({ label: "WFH · Women's health", reason: "Period cramps", reasonHidden: false });
-    await pool.query("UPDATE users SET gender = NULL WHERE id = $1", [ids.mgr]);
-
-    // The notification never carries the reason.
-    const notes = await mgr.get("/notifications");
-    expect(JSON.stringify(notes.body)).not.toMatch(/cramps/i);
-
-    expect((await mgr.post(`/approvals/day/${r.body.groupId}/approve`)).status).toBe(200);
-    // The team views still say plain WFH.
+    expect(r.body.status).toBe("approved");
+    expect(((await mgr.get("/approvals")).body.items as { id: string }[]).some((i) => i.id === r.body.groupId)).toBe(false);
+    const hrNotes = JSON.stringify((await hr.get("/notifications")).body);
+    expect(hrNotes).toMatch(/Women Wellness/);
+    const mgrNotes = JSON.stringify((await mgr.get("/notifications")).body);
+    expect(mgrNotes).toMatch(/working from home today/);
+    expect(mgrNotes).not.toMatch(/cramps|Wellness|health/i);
     const today = await mgr.get("/team/today");
     const priya = today.body.people.find((p: { id: string }) => p.id === ids.emp);
     expect(priya.group).toBe("wfh");
-    expect(JSON.stringify([today.body, (await mgr.get("/team/calendar")).body])).not.toMatch(/wh_wfh|health|cramps/i);
-  });
-
-  it("limits women's health WFH to 2 days a month, with no carry-over", async () => {
-    const two = await emp.post("/days", { kind: "wh_wfh", dates: ["2026-12-14", "2026-12-15"] });
-    expect(two.status).toBe(400);
-    expect(two.body.code).toBe("MONTH_LIMIT");
-    // January starts again at 2, whatever was left in December.
-    expect((await emp.post("/days", { kind: "wh_wfh", dates: ["2027-01-05", "2027-01-06"] })).status).toBe(201);
+    expect(JSON.stringify([today.body, (await mgr.get("/team/calendar")).body])).not.toMatch(/wh_wfh|health|wellness|cramps/i);
   });
 
   it("unlocks check-in from anywhere on an approved WFH day", async () => {
@@ -275,7 +278,7 @@ describe("US9 WFH, women's health and On duty", () => {
        VALUES ($1, $2, 2026, '2026-12-10', '2026-12-10', 1, 'Away', 'approved')`,
       [ids.mgr, sickId],
     );
-    const r = await emp2.post("/days", { kind: "on_duty", dates: ["2026-12-21"], reason: "Client meeting in Mumbai" });
+    const r = await emp2.post("/days", { kind: "on_duty", dates: ["2027-01-04"], reason: "Client meeting in Mumbai" });
     expect(r.status).toBe(201);
     const inbox = await ceo.get("/approvals");
     expect(inbox.body.items.some((i: { userId: string; kind: string }) => i.userId === ids.emp2 && i.kind === "on_duty")).toBe(true);

@@ -1,5 +1,6 @@
 // Home (design: E03, E04, E05). The check-in ring comes first: one tap to check in.
 // Location is read only at the tap; the server decides whether it's inside the geofence.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -248,7 +249,7 @@ export default function Home() {
               <Ring size="big">
                 <span className="sq lil"><Icon name="cal" /></span>
                 <p className="t2" style={{ fontSize: 18 }}>On leave</p>
-                <p className="s">{data!.leaveToday!.typeName} leave<br />today</p>
+                <p className="s">{leaveName(data!.leaveToday!.typeName, true)}<br />today</p>
               </Ring>
             ) : (
               <Ring size={problem || needsAttention ? "mid" : "big"}>
@@ -361,7 +362,7 @@ function LocationPicker({ data, offices, clients, choice, onUse }: { data: Today
   return (
     <>
       <div className="col" role="radiogroup" style={{ gap: 8 }}>
-        {data.approvedDay === "wfh" && <Option c={{ kind: "wfh" }} icon="home" title="Work from home" sub="Approved for today · check in from anywhere" />}
+        {data.approvedDay === "wfh" && <Option c={{ kind: "wfh" }} icon="home" title="Work from home" sub={(data as any).wfhWhy === "wednesday" ? "Wednesday WFH · check in from anywhere" : "Approved for today · check in from anywhere"} />}
         {data.approvedDay === "on_duty" && <Option c={{ kind: "on_duty" }} icon="briefcase" title="On duty" sub="Approved for today · check in from anywhere" />}
         {offices.map((l, i) => (
           <Option key={l.id} c={{ kind: "location", id: l.id }} icon="building" title={l.name} sub={`${i === 0 ? "Default · " : ""}${l.radiusM} m radius`} />
@@ -389,27 +390,27 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
   }
   const b = overview.balance;
   if (offline) {
-    const wfhLeft = days?.usage?.wfh ? Math.max(0, days.usage.wfh.limit - days.usage.wfh.used) : null;
+    const wfhLeft = days?.usage?.extended ? Math.max(0, days.usage.extended.limit - days.usage.extended.used) : null;
     const whLeft = female && days?.usage?.whWfh ? Math.max(0, days.usage.whWfh.limit - days.usage.whWfh.used) : null;
     return (
       <section className="col" style={{ gap: 8 }} aria-label="Leave balance">
         <h2 className="t3">Leave balance</h2>
         <div className="r8" style={{ flexWrap: "wrap" }}>
           <span className="chip off">Leave {b.available}</span>
-          {wfhLeft != null && <span className="chip off">WFH {wfhLeft}</span>}
-          {whLeft != null && <span className="chip off">Women's health {whLeft}</span>}
+          {wfhLeft != null && <span className="chip off">Extended WFH {wfhLeft}</span>}
+          {whLeft != null && <span className="chip off">Women Wellness {whLeft}</span>}
         </div>
         {lastSynced && <p className="s">Saved from {lastSynced}. May be out of date.</p>}
       </section>
     );
   }
   const earned = Math.max(b.available, b.credited + b.carriedOver + b.adjustments);
-  const wfh = days?.usage?.wfh;
+  const wfh = days?.usage?.extended;
   const wh = days?.usage?.whWfh;
   const tiles: { label: string; n: number | null; of: string; pct: number; to: string; bg: string }[] = [
     { label: "Leave", n: b.available, of: ` / ${earned}`, pct: earned ? b.available / earned : 0, to: "/leave", bg: "lil" },
-    { label: "WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: " / month", pct: wfh ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "sky" },
-    ...(female && wh ? [{ label: "Women's health", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "grn" }] : []),
+    { label: "Extended WFH", n: wfh ? Math.max(0, wfh.limit - wfh.used) : null, of: wfh ? ` / ${wfh.limit}` : "", pct: wfh && wfh.limit ? Math.max(0, wfh.limit - wfh.used) / wfh.limit : 0, to: "/wfh", bg: "sky" },
+    ...(female && wh ? [{ label: "Women Wellness", n: Math.max(0, wh.limit - wh.used), of: " / month", pct: Math.max(0, wh.limit - wh.used) / wh.limit, to: "/wfh?kind=wh_wfh", bg: "grn" }] : []),
     // Leave types HR added with their own allowance (e.g. Mental health 2 a year).
     ...((overview?.types ?? []) as any[]).filter((t) => t.own).map((t) => ({
       label: t.name, n: t.own.left, of: ` / ${t.own.of}`, pct: t.own.of ? t.own.left / t.own.of : 0, to: "/leave", bg: "lil",
@@ -431,7 +432,7 @@ function BalanceChips({ overview, days, offline, lastSynced, female }: { overvie
         ))}
       </div>
       {offline && lastSynced && <p className="s">Saved from {lastSynced}. May be out of date.</p>}
-      {!offline && <p className="s">Casual and sick share the leave balance.</p>}
+      {!offline && <p className="s">Earned and sick leave share one balance, credited 2 on the 1st of each month. Every Wednesday is WFH.</p>}
     </section>
   );
 }

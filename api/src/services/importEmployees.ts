@@ -35,12 +35,16 @@ export interface ImportResult {
 
 /** Sets someone's current balance to `target` days with an HR adjustment ("leave balance today"). */
 export async function setOpeningBalance(userId: string, target: number, actorId: string | null): Promise<void> {
-  const person = await one<{ id: string; joiningDate: string; probationEndDate: string | null }>(
-    `SELECT id, joining_date AS "joiningDate", probation_end_date AS "probationEndDate" FROM users WHERE id = $1`,
+  const person = await one<{ id: string; joiningDate: string; probationEndDate: string | null; employmentType: string | null }>(
+    `SELECT id, joining_date AS "joiningDate", probation_end_date AS "probationEndDate", employment_type AS "employmentType" FROM users WHERE id = $1`,
     [userId],
   );
   if (!person) return;
-  const b = await balanceFor(person);
+  // Someone joining later is measured against what they'll have on their first day.
+  const b =
+    person.joiningDate > todayIST()
+      ? autoOpeningBalance({ joiningDate: person.joiningDate, probationEndDate: person.probationEndDate, today: todayIST(), intern: person.employmentType === "intern", settings: await leaveSettings() })
+      : await balanceFor(person);
   const delta = Math.round((target - b.balance) * 2) / 2;
   if (delta === 0) return;
   const by = actorId ?? (await one<{ id: string }>("SELECT id FROM users WHERE role = 'superadmin' ORDER BY created_at LIMIT 1"))?.id;
@@ -157,7 +161,7 @@ export async function importEmployees(
       return;
     }
     if (parsed.data.leaveBalanceToday !== undefined) {
-      const auto = autoOpeningBalance({ joiningDate: parsed.data.joiningDate, probationEndDate: parsed.data.probationEndDate || null, today, settings }).balance;
+      const auto = autoOpeningBalance({ joiningDate: parsed.data.joiningDate, probationEndDate: parsed.data.probationEndDate || null, today, intern: parsed.data.employmentType === "intern", settings }).balance;
       if (parsed.data.leaveBalanceToday > auto) {
         fail(rowNumber, raw, "leave_balance_today", `${parsed.data.leaveBalanceToday} is more than the ${auto} days the app works out from the joining date`, `Use ${auto} or less, or leave it blank`);
         return;

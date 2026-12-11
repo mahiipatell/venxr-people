@@ -1,6 +1,7 @@
 // The approval inbox. Approve is one tap; reject needs a comment.
 // A request can be decided by its approver or by any HR admin, and only once:
 // if two people act at the same moment, the first decision wins.
+import { leaveName } from "@venxr/shared";
 import { Router } from "express";
 import { decideSchema, rejectSchema, shortDate } from "@venxr/shared";
 import type pg from "pg";
@@ -70,6 +71,7 @@ approvalsRouter.get("/", async (req, res) => {
 
 async function approverBalance(l: any, joiningDate: string, probationEndDate: string | null) {
   const type = (await leaveTypes(pool, false)).find((t) => t.id === l.leaveTypeId);
+  if (type?.unpaid) return { balance: 0, balanceWord: "Unpaid leave (no balance)" };
   if (type && type.quotaDays !== null) {
     const q = await quotaLeft({ id: l.userId, joiningDate, probationEndDate }, type, l.startDate, pool, l.id);
     return { balance: q.left, balanceWord: `${type.name} ${q.word}` };
@@ -157,7 +159,7 @@ async function decideLeave(user: AuthUser, id: string, status: "approved" | "rej
     const when = req.startDate === req.endDate ? shortDate(req.startDate) : `${shortDate(req.startDate)} to ${shortDate(req.endDate)}`;
     await notify(
       req.userId,
-      `Your ${req.typeName.toLowerCase()} leave was ${status}`,
+      `Your ${leaveName(req.typeName)} was ${status}`,
       status === "rejected" && comment ? `${when}: "${comment}"` : when,
       "/requests",
       client,
@@ -176,6 +178,7 @@ async function checkLeaveRequestForApproval(
   const own = await one<{ days: number; leaveYear: number }>(`SELECT days, leave_year AS "leaveYear" FROM leave_requests WHERE id = $1`, [id], client);
   if (!own) throw notFound();
   const type = (await leaveTypes(client, false)).find((t) => t.id === req.leaveTypeId);
+  if (type?.unpaid) return;
   if (type && type.quotaDays !== null) {
     const q = await quotaLeft(person, type, req.startDate, client, id);
     if (q.left < own.days - 1e-9) throw conflict("NO_BALANCE", `They have ${q.left} ${type.name} days left ${q.word}, and this needs ${own.days}.`);

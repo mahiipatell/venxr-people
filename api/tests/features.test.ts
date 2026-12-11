@@ -145,7 +145,7 @@ describe("Day-to-day", () => {
   });
 
   it("requests WFH, the manager approves, and a notification arrives", async () => {
-    const r = await emp.post("/days", { kind: "wfh", dates: ["2026-12-15"], reason: "Plumber visit" });
+    const r = await emp.post("/days", { kind: "on_duty", dates: ["2026-12-15"], reason: "Client visit" });
     expect(r.status).toBe(201);
     const inbox = (await mgr.get("/approvals")).body;
     const item = (inbox.items ?? inbox).find((i: { userId?: string; requester?: { id: string } }) => (i.userId ?? i.requester?.id) === ids.emp);
@@ -475,20 +475,22 @@ describe("New employee leave: worked out from the joining date, manual only lowe
     employmentType: "full_time", role: "employee", ...extra,
   });
 
-  it("previews 4 days for a February joiner, 8 for December, and women's health WFH by gender", async () => {
+  it("previews 2 days on joining (credited monthly), 1 for an intern, and Women Wellness by gender", async () => {
     const feb = (await hr.get("/hr/leave-preview?joiningDate=2027-02-01&gender=female")).body;
-    expect(feb).toMatchObject({ leave: 4, months: 2, perYear: 24, wfhPerMonth: 2, womensHealthPerMonth: 2 });
+    expect(feb).toMatchObject({ leave: 2, months: 2, perYear: 24, womensHealthPerMonth: 2 });
     const dec = (await hr.get("/hr/leave-preview?joiningDate=2026-12-10&gender=male")).body;
-    expect(dec).toMatchObject({ leave: 8, womensHealthPerMonth: 0 });
+    expect(dec).toMatchObject({ leave: 2, womensHealthPerMonth: 0 });
+    const intern = (await hr.get("/hr/leave-preview?joiningDate=2026-12-10&employmentType=intern")).body;
+    expect(intern).toMatchObject({ leave: 1, perYear: 12 });
   });
 
   it("refuses a manual balance above the worked-out one and saves a lower one", async () => {
-    const high = await hr.post("/hr/employees", person("feb.high@venxr.tech", "2027-02-01", { leaveBalanceToday: 5 }));
+    const high = await hr.post("/hr/employees", person("feb.high@venxr.tech", "2027-02-01", { leaveBalanceToday: 3 }));
     expect(high.status).toBe(400);
     expect(high.body.code).toBe("BALANCE_TOO_HIGH");
-    expect(high.body.details.fields.leaveBalanceToday).toMatch(/4 days/);
+    expect(high.body.details.fields.leaveBalanceToday).toMatch(/2 days/);
 
-    const low = await hr.post("/hr/employees", person("feb.low@venxr.tech", "2027-02-01", { leaveBalanceToday: 3 }));
+    const low = await hr.post("/hr/employees", person("feb.low@venxr.tech", "2027-02-01", { leaveBalanceToday: 1 }));
     expect(low.status).toBe(201);
     const { rows } = await pool.query("SELECT sum(delta)::float AS delta FROM leave_adjustments a JOIN users u ON u.id = a.user_id WHERE u.email = 'feb.low@venxr.tech'");
     expect(rows[0].delta).toBe(-1);
@@ -504,7 +506,7 @@ describe("New employee leave: worked out from the joining date, manual only lowe
       "Too Many,too.many@venxr.tech,Analyst,Media,2027-02-01,6\n";
     const r = await hr.upload("/hr/employees/import?dryRun=1", "file", csv, "c.csv", "text/csv");
     expect(r.body.errors[0]).toMatchObject({ column: "leave_balance_today" });
-    expect(r.body.errors[0].fix).toMatch(/4 or less/);
+    expect(r.body.errors[0].fix).toMatch(/2 or less/);
   });
 });
 
@@ -532,7 +534,7 @@ describe("Leave-type configurator (HR)", () => {
     expect(after.balance.available).toBe(shared); // the shared balance doesn't move
     const more = await emp.post("/leave/quote", { leaveTypeId: id, startDate: "2027-01-04", endDate: "2027-01-04" });
     expect(more.status).toBe(400);
-    expect(more.body.message).toMatch(/Mental health/);
+    expect(more.body.message).toMatch(/mental health/i);
     await emp.post(`/leave/${ok.body.id}/cancel`);
   });
 
@@ -597,5 +599,48 @@ describe("Official policy PDFs", () => {
     expect(wfh.versions.filter((v: { title: string }) => v.title === "Work From Home (WFH) Policy")).toHaveLength(1);
     const found = (await emp.get("/policies?q=Women%20Wellness")).body.policies;
     expect(found.some((p: { slug: string }) => p.slug === "wfh-policy")).toBe(true);
+  });
+});
+
+describe("Fixed Wednesday WFH and swaps (WFH Policy 2.1)", () => {
+  it("lets anyone check in from anywhere on a Wednesday, unless they swapped it", async () => {
+    const { setNow } = await import("../src/lib/clock");
+    await addUser({ email: "rohan@venxr.tech", name: "Rohan Two", manager: "mgr@venxr.tech", gender: "male" });
+    const emp2 = await login("rohan@venxr.tech");
+    await emp2.post("/attendance/consent", { version: 1 });
+    // Swap Wed 16 Dec for Mon 14 Dec; the manager approves.
+    const swap = await emp2.post("/days", { kind: "wed_swap", dates: ["2026-12-14"], reason: "Client visit on Wednesday" });
+    expect(swap.status).toBe(201);
+    expect((await emp2.post("/days", { kind: "wed_swap", dates: ["2026-12-15"], reason: "Again" })).body.code).toBe("ALREADY_SWAPPED");
+    expect((await mgr.post(`/approvals/day/${swap.body.groupId}/approve`)).status).toBe(200);
+    try {
+      setNow(new Date("2026-12-14T04:30:00Z")); // Monday 10 AM IST: the swapped day
+      const mon = await emp2.post("/attendance/check-in", { mode: "wfh", lat: 19.07, lng: 72.87, accuracy: 30 });
+      expect(mon.status).toBe(201);
+      await emp2.post("/attendance/check-out", { lat: 19.07, lng: 72.87, accuracy: 30 });
+      setNow(new Date("2026-12-16T04:30:00Z")); // Wednesday: swapped away, so office only
+      expect((await emp2.post("/attendance/check-in", { mode: "wfh", lat: 19.07, lng: 72.87, accuracy: 30 })).status).toBe(403);
+      const today = (await emp.get("/attendance/today")).body; // emp didn't swap: Wednesday WFH
+      expect(today).toMatchObject({ approvedDay: "wfh", wfhWhy: "wednesday" });
+      const wed = await emp.post("/attendance/check-in", { mode: "wfh", lat: 19.07, lng: 72.87, accuracy: 30 });
+      expect(wed.status).toBe(201);
+      await emp.post("/attendance/check-out", { lat: 19.07, lng: 72.87, accuracy: 30 });
+    } finally {
+      setNow(new Date("2026-12-10T04:00:00Z"));
+    }
+  });
+});
+
+describe("Leave types from the Leave Policy", () => {
+  it("has mental health (after probation, not interns), maternity / paternity by gender, and unpaid only once earned leave is used", async () => {
+    const types = (await hr.get("/hr/leave-types")).body.types as { code: string; name: string }[];
+    expect(types.map((t) => t.code)).toEqual(expect.arrayContaining(["casual", "sick", "mental_health", "maternity", "paternity", "unpaid"]));
+    expect(types.find((t) => t.code === "casual")!.name).toBe("Earned leave");
+    const mine = ((await emp.get("/leave/overview")).body.types as { code: string }[]).map((t) => t.code);
+    expect(mine).toContain("maternity"); // emp is female
+    expect(mine).not.toContain("paternity");
+    const unpaid = types.find((t) => t.code === "unpaid") as unknown as { id: string };
+    const r = await emp.post("/leave/quote", { leaveTypeId: unpaid.id, startDate: "2026-12-11", endDate: "2026-12-11" });
+    expect(r.body.code).toBe("USE_EARNED_FIRST");
   });
 });

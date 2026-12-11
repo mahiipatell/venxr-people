@@ -11,6 +11,7 @@ import {
   type HalfDay,
   type LeaveSettings,
   type YearActivity,
+  leaveName,
 } from "@venxr/shared";
 import type { Db } from "../db/pool";
 import { one, pool, query } from "../db/pool";
@@ -33,6 +34,11 @@ export interface LeaveType {
   employmentTypes: string[];
   genders: string[] | null;
   afterProbation: boolean;
+  /** Notice applies only to requests of at least this many days. */
+  noticeFromDays: number;
+  minServiceDays: number | null;
+  /** Unpaid leave: no balance; only once earned leave is used up, or on probation. */
+  unpaid: boolean;
 }
 
 export type Frequency = "monthly" | "quarterly" | "half_yearly" | "yearly";
@@ -42,7 +48,8 @@ export const FREQUENCY_WORD: Record<Frequency, string> = { monthly: "this month"
 const LEAVE_TYPE_COLUMNS = `id, code, name, notice_days AS "noticeDays", max_days AS "maxDays",
   half_day_allowed AS "halfDayAllowed", document_after_days AS "documentAfterDays",
   backdate_days AS "backdateDays", active, quota_days::float AS "quotaDays", frequency,
-  employment_types AS "employmentTypes", genders, after_probation AS "afterProbation"`;
+  employment_types AS "employmentTypes", genders, after_probation AS "afterProbation",
+  notice_from_days AS "noticeFromDays", min_service_days AS "minServiceDays", unpaid`;
 
 export async function leaveTypes(db: Db = pool, activeOnly = true): Promise<LeaveType[]> {
   return query<LeaveType>(
@@ -145,7 +152,7 @@ export async function balanceFor(person: PersonForLeave, leaveYear?: number, db:
             sum(days) FILTER (WHERE status = 'pending') AS held,
             0 AS adjustments
      FROM leave_requests WHERE user_id = $1 AND status IN ('approved', 'pending')
-       AND leave_type_id IN (SELECT id FROM leave_types WHERE quota_days IS NULL) GROUP BY leave_year
+       AND leave_type_id IN (SELECT id FROM leave_types WHERE quota_days IS NULL AND NOT unpaid) GROUP BY leave_year
      UNION ALL
      SELECT leave_year, 0, 0, sum(delta) FROM leave_adjustments WHERE user_id = $1 GROUP BY leave_year`,
     [person.id],
@@ -160,11 +167,17 @@ export async function balanceFor(person: PersonForLeave, leaveYear?: number, db:
     activity.set(r.leaveYear, a);
     if (r.leaveYear === year) held += Number(r.held ?? 0);
   }
+  // Interns get 1 a month throughout (Leave Policy: Internship Leaves).
+  const employmentType =
+    person.employmentType !== undefined
+      ? person.employmentType
+      : (await one<{ t: string | null }>("SELECT employment_type AS t FROM users WHERE id = $1", [person.id], db))?.t ?? null;
   const b = balanceForYear({
     joiningDate: person.joiningDate,
     probationEndDate: person.probationEndDate,
     leaveYear: year,
     asOf,
+    intern: employmentType === "intern",
     activity,
     settings,
   });
@@ -198,7 +211,7 @@ export async function checkLeaveRequest(
 ): Promise<LeaveQuote> {
   const type = (await leaveTypes(db)).find((t) => t.id === input.leaveTypeId);
   if (!type) throw badRequest("BAD_TYPE", "Pick a leave type.");
-  if (!eligibleFor(person, type)) throw badRequest("NOT_ELIGIBLE", `${type.name} leave isn't available to you.`);
+  if (!eligibleFor(person, type)) throw badRequest("NOT_ELIGIBLE", `${leaveName(type.name, true)} isn't available to you.`);
   const settings = await leaveSettings(db);
   const today = todayIST();
   const { startDate, endDate, half } = input;
@@ -209,34 +222,40 @@ export async function checkLeaveRequest(
     throw badRequest("CROSSES_YEAR_END", "A request can't cross 31 March. Split it into two requests.");
   }
   if (startDate < person.joiningDate) throw badRequest("BEFORE_JOINING", "That date is before your joining date.");
-  if (half !== "none" && !type.halfDayAllowed) throw badRequest("NO_HALF_DAY", `${type.name} leave can't be a half day.`);
-
-  if (type.noticeDays > 0) {
-    const earliest = addDays(today, type.noticeDays);
-    if (startDate < earliest) {
-      throw badRequest(
-        "NOTICE",
-        `${type.name} leave needs ${type.noticeDays} days' notice. The earliest date is ${shortDate(earliest)}.`,
-        { earliest },
-      );
-    }
-  } else {
-    const latestPast = addDays(today, -type.backdateDays);
-    if (startDate < latestPast) {
-      throw badRequest(
-        "TOO_LATE",
-        type.backdateDays > 0
-          ? `${type.name} leave can be applied for up to ${type.backdateDays} days after. The earliest date is ${shortDate(latestPast)}.`
-          : `${type.name} leave can't be for a past date.`,
-      );
-    }
-  }
+  if (half !== "none" && !type.halfDayAllowed) throw badRequest("NO_HALF_DAY", `${leaveName(type.name, true)} can't be a half day. Half days are only for earned leave.`);
 
   const holidays = await holidaySet(startDate, endDate, db);
   const days = countLeaveDays(startDate, endDate, half, holidays);
   if (days <= 0) throw badRequest("NO_WORKING_DAYS", "Those dates are all weekends or holidays.");
   if (type.maxDays !== null && days > type.maxDays) {
-    throw badRequest("TOO_LONG", `${type.name} leave allows at most ${type.maxDays} days in one request.`);
+    throw badRequest("TOO_LONG", `${leaveName(type.name, true)} allows at most ${type.maxDays} days in one request.`);
+  }
+
+  // Notice applies from a length on (Leave Policy: 3 or more days need 1 week's notice).
+  const noticeApplies = type.noticeDays > 0 && days >= (type.noticeFromDays ?? 1);
+  if (noticeApplies) {
+    const earliest = addDays(today, type.noticeDays);
+    if (startDate < earliest) {
+      throw badRequest(
+        "NOTICE",
+        (type.noticeFromDays ?? 1) > 1
+          ? `${type.name} of ${type.noticeFromDays} or more days needs ${type.noticeDays} days' notice. The earliest start is ${shortDate(earliest)}.`
+          : `${type.name} needs ${type.noticeDays} days' notice. The earliest date is ${shortDate(earliest)}.`,
+        { earliest },
+      );
+    }
+  }
+  const latestPast = addDays(today, -type.backdateDays);
+  if (startDate < today && startDate < latestPast) {
+    throw badRequest(
+      "TOO_LATE",
+      type.backdateDays > 0
+        ? `${type.name} can be applied for up to ${type.backdateDays} days after. The earliest date is ${shortDate(latestPast)}.`
+        : `${type.name} can't be for a past date.`,
+    );
+  }
+  if (type.minServiceDays && addDays(person.joiningDate, type.minServiceDays) > startDate) {
+    throw badRequest("TOO_SOON", `${type.name} needs at least ${type.minServiceDays} days with Venxr before it starts.`);
   }
 
   // No overlap with other leave. Two half days on the same date are fine if they're different halves.
@@ -265,12 +284,20 @@ export async function checkLeaveRequest(
     throw conflict("DAY_CLASH", `You have ${what} on ${shortDate(dayClash.date)}. Only one request per day.`);
   }
 
+  if (type.unpaid) {
+    const earned = await balanceFor(person, year, db);
+    const onProbation = person.probationEndDate !== null && person.probationEndDate >= today;
+    if (!onProbation && earned.available >= days) {
+      throw badRequest("USE_EARNED_FIRST", `Unpaid leave is only for when your earned leave is used up. You have ${earned.available} days of earned leave left.`);
+    }
+    return { days, available: 0, after: 0, documentRequired: type.documentAfterDays !== null && days > type.documentAfterDays, leaveYear: year };
+  }
   if (type.quotaDays !== null) {
     const q = await quotaLeft(person, type, startDate, db, ignoreRequestId);
     if (days > q.left) {
       throw badRequest(
         "NO_BALANCE",
-        q.left > 0 ? `This needs ${days} days, but you have ${q.left} ${type.name} left ${q.word}.` : `You've used your ${type.name} leave ${q.word}.`,
+        q.left > 0 ? `This needs ${days} days, but you have ${q.left} ${type.name} left ${q.word}.` : `You've used your ${leaveName(type.name)} ${q.word}.`,
         { available: q.left },
       );
     }

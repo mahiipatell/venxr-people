@@ -1,5 +1,6 @@
 // HR admin › Attendance: everyone for any day, with check-in, check-out, hours worked,
 // and whether they're on leave or approved WFH / On duty. Women's health days show as WFH.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { addDays } from "@venxr/shared/src/dates";
@@ -17,8 +18,8 @@ type Row = {
 type Kind = "office" | "wfh" | "on_duty" | "leave" | "half" | "absent";
 
 function statusOf(r: Row): { kind: Kind; label: string; tone: "ok" | "nav" | "lil" | "wait" | "bad" } {
-  if (r.leaveType && r.leaveHalf && r.leaveHalf !== "none") return { kind: "half", label: `Half-day ${r.leaveType.toLowerCase()} leave`, tone: "lil" };
-  if (r.leaveType && !r.firstIn) return { kind: "leave", label: `${r.leaveType} leave`, tone: "lil" };
+  if (r.leaveType && r.leaveHalf && r.leaveHalf !== "none") return { kind: "half", label: `Half-day ${leaveName(r.leaveType)}`, tone: "lil" };
+  if (r.leaveType && !r.firstIn) return { kind: "leave", label: leaveName(r.leaveType, true), tone: "lil" };
   if (r.modes.includes("office") || r.modes.includes("client")) return { kind: "office", label: r.modes.includes("client") ? "Client site" : "Office", tone: "ok" };
   if (r.modes.includes("on_duty") || r.approvedDay === "on_duty") return { kind: "on_duty", label: "On duty", tone: "nav" };
   if (r.modes.includes("wfh") || r.approvedDay === "wfh") return { kind: "wfh", label: "WFH", tone: "nav" };

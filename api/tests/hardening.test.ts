@@ -61,7 +61,7 @@ describe("Retry safety (PRD §9)", () => {
   });
 
   it("treats a repeated approve by the same person as success", async () => {
-    const made = await emp.post("/days", { kind: "wfh", dates: ["2026-12-14"], reason: "Plumber visit" });
+    const made = await emp.post("/days", { kind: "on_duty", dates: ["2026-12-14"], reason: "Client visit" });
     expect(made.status).toBe(201);
     const a = await mgr.post(`/approvals/day/${made.body.groupId}/approve`);
     const b = await mgr.post(`/approvals/day/${made.body.groupId}/approve`);
@@ -136,7 +136,9 @@ describe("PRD contract endpoints", () => {
     expect(b.status).toBe(200);
     expect(typeof b.body.available).toBe("number");
     const t = await emp.get("/leave/types");
-    expect(t.body.types.map((x: { code: string }) => x.code)).toEqual(["casual", "sick"]);
+    const codes = t.body.types.map((x: { code: string }) => x.code);
+    expect(codes.slice(0, 2)).toEqual(["casual", "sick"]);
+    expect(codes).toContain("unpaid");
     const l = await emp.get("/locations");
     expect(l.body.locations).toHaveLength(1);
     expect(l.body.locations[0].name).toBe("Venxr Pune office");

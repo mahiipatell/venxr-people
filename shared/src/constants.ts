@@ -19,7 +19,7 @@ export const EMPLOYMENT_LABELS: Record<EmploymentType, string> = {
 };
 
 /** Single-day requests: regular WFH, women's health WFH, On duty. */
-export const DAY_KINDS = ["wfh", "wh_wfh", "on_duty"] as const;
+export const DAY_KINDS = ["wfh", "wh_wfh", "on_duty", "wed_swap"] as const;
 export type DayKind = (typeof DAY_KINDS)[number];
 
 export const REQUEST_STATUSES = ["pending", "approved", "rejected", "cancelled"] as const;

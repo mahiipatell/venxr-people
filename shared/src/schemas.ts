@@ -52,7 +52,7 @@ export const leaveQuoteSchema = z.object({
 
 export const dayRequestSchema = z.object({
   kind: z.enum(DAY_KINDS),
-  dates: z.array(isoDate).min(1).max(10),
+  dates: z.array(isoDate).min(1).max(20),
   reason: z.string().trim().max(500).default(""),
 });
 

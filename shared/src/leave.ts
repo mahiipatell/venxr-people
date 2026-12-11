@@ -2,10 +2,10 @@
 // API (which decides) and the app (which previews), so both always agree.
 //
 // - Leave year: 1 April to 31 March.
-// - One shared casual/sick balance of 24 days a year, given upfront at the start of the
-//   leave year (2 for each month of the year, 1 for a month still on probation).
-// - Someone who joins mid-year gets the months left, counting the joining month:
-//   joining in February gives February + March = 4 days.
+// - Venxr Employee Leave Policy (26 Nov 2026): 24 earned leaves a financial year (April to
+//   March), credited 2 at the start of each month, pro rata from the date of joining.
+// - On probation: 1 a month. Interns: 1 a month throughout the internship.
+// - Up to 3 unused days carry into the next financial year.
 // - On 1 April, at most 3 unused days carry into the new year.
 // - Saturdays, Sundays and public holidays are not counted.
 
@@ -49,25 +49,26 @@ export function workingDates(start: string, end: string, holidays: ReadonlySet<s
 }
 
 /**
- * Days credited for one leave year. The whole year is given upfront: each month from the
- * joining month (or the year start) to the year end counts `monthlyCredit`, or
- * `probationCredit` while that month's 1st is on or before the probation end date.
- * `asOf` is kept for callers but no longer limits the credit.
+ * Days credited in one leave year up to and including the month of `asOf`: credit lands
+ * at the start of each month, from the joining month on. A month counts `probationCredit`
+ * while its 1st is on or before the probation end date, and for interns every month does.
  */
 export function creditsForYear(opts: {
   joiningDate: string;
   probationEndDate: string | null;
   leaveYear: number;
-  asOf?: string;
+  asOf: string;
+  intern?: boolean;
   settings?: LeaveSettings;
 }): number {
   const s = opts.settings ?? DEFAULT_LEAVE_SETTINGS;
   const { start, end } = leaveYearRange(opts.leaveYear, s.yearStartMonth);
-  if (opts.joiningDate > end) return 0;
+  const last = opts.asOf < end ? opts.asOf : end;
+  if (opts.joiningDate > last || last < start) return 0;
   let month = firstOfMonth(opts.joiningDate > start ? opts.joiningDate : start);
   let total = 0;
-  while (month <= end) {
-    const onProbation = opts.probationEndDate !== null && month <= opts.probationEndDate;
+  while (month <= last) {
+    const onProbation = opts.intern === true || (opts.probationEndDate !== null && month <= opts.probationEndDate);
     total += onProbation ? s.probationCredit : s.monthlyCredit;
     month = addMonths(month, 1);
   }
@@ -83,11 +84,12 @@ export function autoOpeningBalance(opts: {
   joiningDate: string;
   probationEndDate: string | null;
   today: string;
+  intern?: boolean;
   settings?: LeaveSettings;
 }): { leaveYear: number; balance: number; credited: number; carriedOver: number; months: number } {
   const s = opts.settings ?? DEFAULT_LEAVE_SETTINGS;
   const leaveYear = leaveYearOfJoining(opts.today > opts.joiningDate ? opts.today : opts.joiningDate, s.yearStartMonth);
-  const b = balanceForYear({ joiningDate: opts.joiningDate, probationEndDate: opts.probationEndDate, leaveYear, asOf: opts.today, activity: new Map(), settings: s });
+  const b = balanceForYear({ joiningDate: opts.joiningDate, probationEndDate: opts.probationEndDate, leaveYear, asOf: opts.today > opts.joiningDate ? opts.today : opts.joiningDate, intern: opts.intern, activity: new Map(), settings: s });
   const { start, end } = leaveYearRange(leaveYear, s.yearStartMonth);
   let months = 0;
   for (let m = firstOfMonth(opts.joiningDate > start ? opts.joiningDate : start); m <= end; m = addMonths(m, 1)) months++;
@@ -110,6 +112,7 @@ export function balanceForYear(opts: {
   probationEndDate: string | null;
   leaveYear: number;
   asOf: string;
+  intern?: boolean;
   activity: ReadonlyMap<number, YearActivity>;
   settings?: LeaveSettings;
 }): { credited: number; carriedOver: number; used: number; adjustments: number; balance: number } {
@@ -145,3 +148,9 @@ function leaveYearOfJoining(joiningDate: string, startMonth: number): number {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** "Earned leave" → "earned leave"; "Casual" → "casual leave". `cap` keeps the first letter. */
+export function leaveName(typeName: string, cap = false): string {
+  const n = /leave$/i.test(typeName.trim()) ? typeName.trim() : `${typeName.trim()} leave`;
+  return cap ? n.charAt(0).toUpperCase() + n.slice(1) : n.charAt(0).toLowerCase() + n.slice(1);
+}

@@ -1,4 +1,5 @@
 // My requests (design: E07): leave, WFH / On duty and missed check-outs, by status.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -36,7 +37,7 @@ export default function MyRequests() {
       kind: "leave" as const,
       status: l.status,
       icon: "cal" as IconName,
-      title: `${l.typeName} leave · ${l.half !== "none" ? `half day (${l.half} half)` : days(l.days)}`,
+      title: `${leaveName(l.typeName, true)} · ${l.half !== "none" ? `half day (${l.half === "first" ? "10:00–2:30" : "2:30–7:00"})` : days(l.days)}`,
       when: dayRange(l.startDate, l.endDate),
       sort: l.startDate,
       raw: l,
@@ -46,7 +47,7 @@ export default function MyRequests() {
       kind: "day" as const,
       status: r.status,
       icon: (r.kind === "on_duty" ? "briefcase" : r.kind === "wh_wfh" ? "heart" : "home") as IconName,
-      title: `${r.kind === "on_duty" ? "On duty" : r.kind === "wh_wfh" ? "Women's health" : "WFH"} · ${days(r.dates.length)}`,
+      title: `${r.kind === "on_duty" ? "On duty" : r.kind === "wh_wfh" ? "Women Wellness WFH" : r.kind === "wed_swap" ? "Wednesday swap" : "Extended WFH"} · ${days(r.dates.length)}`,
       when: dayList(r.dates),
       sort: r.dates[0],
       raw: r,

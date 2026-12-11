@@ -251,8 +251,8 @@ export function AddEmployee() {
   const today = todayIST();
   const [f, setF] = useState<Form>({ name: "", email: "", designation: "", department: "", managerEmail: "", joiningDate: today, employmentType: "full_time", role: "employee", probationEndDate: "", gender: "", isFinance: false, isManager: false, employeeCode: "", leaveBalanceToday: "", manualBalance: false });
   const preview = useQuery({
-    queryKey: ["leave-preview", f.joiningDate, f.probationEndDate, f.gender],
-    queryFn: () => api<LeavePreviewData>(`/hr/leave-preview?joiningDate=${f.joiningDate}&probationEndDate=${f.probationEndDate}&gender=${f.gender}`),
+    queryKey: ["leave-preview", f.joiningDate, f.probationEndDate, f.gender, f.employmentType],
+    queryFn: () => api<LeavePreviewData>(`/hr/leave-preview?joiningDate=${f.joiningDate}&probationEndDate=${f.probationEndDate}&gender=${f.gender}&employmentType=${f.employmentType}`),
     enabled: /^\d{4}-\d{2}-\d{2}$/.test(f.joiningDate),
     placeholderData: (prev) => prev,
   });
@@ -370,20 +370,20 @@ function LeavePreview({ data, loading, gender, manual, onManual, value, onValue,
       ) : (
         <div className="lvgrid">
           <div>
-            <p className="s">Leave balance (sick + casual)</p>
+            <p className="s">Earned leave today</p>
             <p className="t2">{data.leave} {data.leave === 1 ? "day" : "days"}</p>
             <p className="s">
-              {data.months >= 12 ? `${data.perYear} a year` : `${data.credited} for the ${data.months} ${data.months === 1 ? "month" : "months"} left to 31 March`}
-              {data.carriedOver > 0 ? ` + up to ${data.carriedOver} carried over` : ""}
+              {data.perYear === 12 ? "1 a month (intern)" : "2 a month, credited on the 1st"}
+              {data.carriedOver > 0 ? ` · ${data.carriedOver} carried over` : ""}
             </p>
           </div>
           <div>
             <p className="s">WFH</p>
-            <p className="t2">{data.wfhPerMonth} a month</p>
-            <p className="s">Same for everyone</p>
+            <p className="t2">Every Wednesday</p>
+            <p className="s">Plus extended WFH as per policy</p>
           </div>
           <div>
-            <p className="s">Women's health WFH</p>
+            <p className="s">Women Wellness WFH</p>
             <p className="t2">{gender === "female" ? `${data.womensHealthPerMonth} a month` : gender === "" ? "If female: 2 a month" : "Not applicable"}</p>
             <p className="s">{gender === "male" || gender === "non_binary" ? "Only for women" : "Unused days don't carry over"}</p>
           </div>

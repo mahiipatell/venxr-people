@@ -1,4 +1,5 @@
 // Team (design: M03, M04): who's where today, attendance by day with CSV export, and the leave calendar.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useState } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -151,7 +152,7 @@ function AttendanceView() {
                 <div className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
                   <span className="p b">{r.name}</span>
                   <span className="s">
-                    {r.firstIn ? `${clock(r.firstIn)} to ${r.openNow ? "now" : r.incomplete ? "no check-out" : clock(r.lastOut)} · ${r.incomplete ? "0 min" : hoursMinutes(r.minutes)}` : r.leaveType ? `${r.leaveType} leave` : r.approvedDay ? "No check-in yet" : "No check-in"}
+                    {r.firstIn ? `${clock(r.firstIn)} to ${r.openNow ? "now" : r.incomplete ? "no check-out" : clock(r.lastOut)} · ${r.incomplete ? "0 min" : hoursMinutes(r.minutes)}` : r.leaveType ? leaveName(r.leaveType, true) : r.approvedDay ? "No check-in yet" : "No check-in"}
                   </span>
                 </div>
                 {r.incomplete ? <Status tone="bad">Incomplete</Status> : r.corrected ? <Status tone="ok">Corrected</Status> : where ? <Status tone={where === "WFH" || where === "On duty" ? "nav" : where.includes("leave") ? "lil" : "ok"}>{where}</Status> : null}

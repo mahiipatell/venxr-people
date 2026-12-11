@@ -2,6 +2,7 @@
 // Women's health days always appear as plain "WFH" here.
 import { Router } from "express";
 import { shiftHours } from "../lib/shift";
+import { isWednesday, weekOf } from "../lib/wfhPolicy";
 import QueryStream from "pg-query-stream";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -84,12 +85,21 @@ teamRouter.get("/today", async (req, res) => {
   const holidaySetCache = new Set(
     (await query<{ date: string }>("SELECT date FROM holidays WHERE date BETWEEN $1 AND ($1::date + 60)", [today])).map((h) => h.date),
   );
+  // Fixed Wednesday WFH (WFH Policy 2.1): everyone is WFH on a working Wednesday unless they swapped it.
+  const wednesdayWfh = isWednesday(today) && !holidaySetCache.has(today);
+  const swapped = wednesdayWfh
+    ? new Set((await query<{ userId: string }>(
+        `SELECT DISTINCT user_id AS "userId" FROM day_requests WHERE kind = 'wed_swap' AND status = 'approved' AND date BETWEEN $1 AND $2`,
+        [weekOf(today).monday, weekOf(today).friday],
+      )).map((r) => r.userId))
+    : new Set<string>();
   const people = rows.map((r) => {
     const modes: string[] = r.modes?.filter(Boolean) ?? [];
     let group: "in_office" | "wfh" | "on_duty" | "on_leave" | "not_in";
     if (modes.includes("office") || modes.includes("client")) group = "in_office";
     else if (modes.includes("on_duty") || r.dayKind === "on_duty") group = "on_duty";
-    else if (modes.includes("wfh") || r.dayKind === "wfh" || r.dayKind === "wh_wfh") group = "wfh";
+    else if (r.leaveHalf === "none") group = "on_leave";
+    else if (modes.includes("wfh") || (r.dayKind && r.dayKind !== "on_duty") || (wednesdayWfh && !swapped.has(r.id))) group = "wfh";
     else if (r.leaveHalf) group = "on_leave";
     else group = "not_in";
     return {

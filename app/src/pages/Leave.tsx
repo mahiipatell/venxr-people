@@ -1,5 +1,6 @@
 // Apply leave (design: E06) — one screen: type, dates (picked on a calendar sheet), duration, reason.
 // The server quotes every change, so the rules shown here are the rules it enforces.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,6 +22,8 @@ export interface LeaveType {
   backdateDays: number;
   /** Set when the type has its own allowance instead of the shared balance. */
   own?: { left: number; used: number; of: number; word: string; periodEnd: string } | null;
+  unpaid?: boolean;
+  noticeFromDays?: number;
 }
 export interface Overview {
   today: string;
@@ -65,7 +68,7 @@ function LeaveForm({ overview }: { overview: Overview }) {
   const [file, setFile] = useState<File | null>(null);
   const [picking, setPicking] = useState(false);
 
-  const earliest = type ? (type.noticeDays > 0 ? addDays(overview.today, type.noticeDays) : addDays(overview.today, -type.backdateDays)) : overview.today;
+  const earliest = type ? ((type.noticeDays > 0 && (type.noticeFromDays ?? 1) <= 1) ? addDays(overview.today, type.noticeDays) : addDays(overview.today, -type.backdateDays)) : overview.today;
   // Changing the type can make the picked dates invalid; clear them so the person picks again.
   useEffect(() => {
     if (start && start < earliest) {
@@ -140,10 +143,12 @@ function LeaveForm({ overview }: { overview: Overview }) {
             ))}
           </div>
           <p className="hint">
-            {type?.own
+            {type?.unpaid
+              ? "No balance. Only while on probation or once your earned leave is used up; salary is deducted."
+              : type?.own
               ? `${type.own.left} of ${type.own.of} ${type.name} ${type.own.of === 1 ? "day" : "days"} left ${type.own.word}. Unused days don't carry over.`
               : (() => {
-                  const shared = types.filter((t) => !t.own);
+                  const shared = types.filter((t) => !t.own && !t.unpaid);
                   return `${overview.balance.available} ${overview.balance.available === 1 ? "day" : "days"} available.${shared.length > 1 ? ` ${shared.map((t) => t.name).join(" and ")} share one balance.` : ""}`;
                 })()}
           </p>
@@ -165,14 +170,14 @@ function LeaveForm({ overview }: { overview: Overview }) {
         </div>
         {datesError && <p className="errt" role="alert" style={{ marginTop: -8 }}><Icon name="warn" size="s" />{quoteError!.message}</p>}
         {type && type.noticeDays > 0 && !datesError && (
-          <p className="hint" style={{ marginTop: -8 }}>{type.name} leave needs {type.noticeDays} days' notice. Earliest: {shortDate(earliest)}.</p>
+          <p className="hint" style={{ marginTop: -8 }}>{(type.noticeFromDays ?? 1) > 1 ? `${type.name} of ${type.noticeFromDays}+ days needs ${type.noticeDays} days' notice.` : `${type.name} needs ${type.noticeDays} days' notice. Earliest: ${shortDate(earliest)}.`}</p>
         )}
 
         {single && type?.halfDayAllowed && (
           <div className="f">
             <span className="fl">Duration</span>
             <div className="seg" role="radiogroup" aria-label="Duration">
-              {([["none", "Full day"], ["first", "First half"], ["second", "Second half"]] as const).map(([v, l]) => (
+              {([["none", "Full day"], ["first", "10:00–2:30"], ["second", "2:30–7:00"]] as const).map(([v, l]) => (
                 <button key={v} role="radio" aria-checked={half === v} className={half === v ? "on" : ""} onClick={() => setHalf(v)}>{l}</button>
               ))}
             </div>
@@ -187,7 +192,7 @@ function LeaveForm({ overview }: { overview: Overview }) {
           <div className="f">
             <span className="fl">Medical certificate</span>
             <PhotoOrFile file={file} onFile={setFile} />
-            <p className="hint"><Icon name="info" size="s" />Needed for {type?.name.toLowerCase()} leave longer than {type?.documentAfterDays} days. You can also add it within 2 days from My requests.</p>
+            <p className="hint"><Icon name="info" size="s" />Needed for {leaveName(type?.name ?? "")} longer than {type?.documentAfterDays} days. You can also add it within 2 days from My requests.</p>
           </div>
         )}
 
@@ -303,7 +308,7 @@ function DatePicker({
       />
       <p className="hint">
         <Icon name="info" size="s" />
-        {type && type.noticeDays > 0 ? `${type.name} leave needs ${type.noticeDays} days' notice. Earliest: ${shortDate(earliest)}.` : "Tap the first day, then the last. Weekends and holidays aren't counted."}
+        {type && type.noticeDays > 0 && (type.noticeFromDays ?? 1) <= 1 ? `${type.name} needs ${type.noticeDays} days' notice. Earliest: ${shortDate(earliest)}.` : "Tap the first day, then the last. Weekends and holidays aren't counted."}
       </p>
       <button className="btn" disabled={!a} onClick={() => onUse(a, b || a)}>
         {a ? `Use ${dayRange(a, b || a).replace(/^\w+ /, "").replace(/ to \w+ /, " to ")} · ${days(count || (b ? 0 : isWeekend(a) || holidaySet.has(a) ? 0 : 1))}` : "Pick a day"}

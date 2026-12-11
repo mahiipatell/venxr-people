@@ -1,5 +1,6 @@
 // Approvals (design: M01, M02). Approve shows an Undo toast; the decision is sent when the
 // toast closes (5 s), or straight away if the manager leaves the screen.
+import { leaveName } from "@venxr/shared/src/leave";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,7 +16,7 @@ const path = (item: any, action: "approve" | "reject") => `/approvals/${item.kin
 import { ExpenseCard } from "./Expenses";
 
 const firstName = (n: string) => n.split(" ")[0];
-const what = (item: any) => (item.kind === "leave" ? `${item.typeName.toLowerCase()} leave` : item.label.replace(/^Women's health.*$/, "WFH"));
+const what = (item: any) => (item.kind === "leave" ? leaveName(item.typeName) : item.label);
 
 export default function Approvals() {
   const qc = useQueryClient();
