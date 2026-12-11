@@ -123,8 +123,18 @@ export function Locations() {
                   })
                 }
               />
-              {sel.corners?.length === 4 && (
-                <p className="s">{sel.corners.map((c, i) => `${i + 1}: ${c[0].toFixed(5)}, ${c[1].toFixed(5)}`).join("  ·  ")}</p>
+              {sel.corners != null && (
+                <CornerInputs
+                  corners={sel.corners}
+                  onChange={(next) =>
+                    setSel((s) => {
+                      if (!s) return s;
+                      const full = next.length === 4 && next.every((c) => Number.isFinite(c[0]) && Number.isFinite(c[1]));
+                      const mid = full ? { lat: Number((next.reduce((a, c) => a + c[0], 0) / 4).toFixed(6)), lng: Number((next.reduce((a, c) => a + c[1], 0) / 4).toFixed(6)) } : {};
+                      return { ...s, ...mid, corners: next };
+                    })
+                  }
+                />
               )}
               <UseHere onFix={(lat, lng) => setSel((s) => (s ? { ...s, lat, lng } : s))} />
               {sel.corners == null && <div className="f">
@@ -204,6 +214,49 @@ const pinIcon = L.divIcon({
   iconSize: [32, 40],
   iconAnchor: [16, 40],
 });
+
+/** Type the 4 corners as "latitude, longitude" (e.g. 18.52041, 73.85672), or tap them on the map. */
+function CornerInputs({ corners, onChange }: { corners: [number, number][]; onChange: (c: [number, number][]) => void }) {
+  const [text, setText] = useState<string[]>(() => [0, 1, 2, 3].map((i) => (corners[i] ? `${corners[i][0]}, ${corners[i][1]}` : "")));
+  // Taps on the map fill these in.
+  useEffect(() => {
+    setText([0, 1, 2, 3].map((i) => (corners[i] ? `${corners[i][0]}, ${corners[i][1]}` : "")));
+  }, [JSON.stringify(corners)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const parse = (v: string): [number, number] | null => {
+    const m = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(v);
+    if (!m) return null;
+    const lat = Number(m[1]), lng = Number(m[2]);
+    return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? [lat, lng] : null;
+  };
+  return (
+    <div className="f">
+      <span className="fl">Corner coordinates (latitude, longitude)</span>
+      <div className="grid2">
+        {text.map((v, i) => {
+          const bad = v.trim() !== "" && !parse(v);
+          return (
+            <input
+              key={i}
+              className={cx("in", bad && "err")}
+              inputMode="decimal"
+              placeholder={`Corner ${i + 1}: 18.52041, 73.85672`}
+              aria-label={`Corner ${i + 1} latitude, longitude`}
+              value={v}
+              onChange={(e) => {
+                const t = [...text];
+                t[i] = e.target.value;
+                setText(t);
+                const pts = t.map(parse);
+                if (pts.every(Boolean)) onChange(pts as [number, number][]);
+              }}
+            />
+          );
+        })}
+      </div>
+      <p className="hint">Paste from Google Maps (right-click a spot to copy its coordinates). Go round the office in order.</p>
+    </div>
+  );
+}
 
 function MapPicker({ loc, onMove }: { loc: Loc; onMove: (lat: number, lng: number) => void }) {
   const el = useRef<HTMLDivElement>(null);
