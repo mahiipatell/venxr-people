@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pool } from "../src/db/pool";
 import { setNow } from "../src/lib/clock";
-import { activateOffice, addUser, login, resetDb } from "./helpers";
+import { OFFICE, activateOffice, addUser, login, resetDb } from "./helpers";
 
 type Client = Awaited<ReturnType<typeof login>>;
 let sa: Client, hr: Client, ceo: Client, lead: Client, emp: Client, emp2: Client;
@@ -274,5 +274,21 @@ describe("Notifications: tap one, or mark all", () => {
     expect(after.items.find((n: any) => n.id === unread[0].id).readAt).toBeTruthy();
     await lead.post("/notifications/read");
     expect((await lead.get("/notifications")).body.unread).toBe(0);
+  });
+});
+
+describe("Live tracking while the app is open", () => {
+  it("checks out on leaving the office area and back in on return", async () => {
+    at("2026-12-24T05:00:00Z"); // Thu 10:30 AM IST
+    const inn = await emp2.post("/attendance/check-in", { mode: "office", lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 });
+    expect(inn.status).toBe(201);
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_out");
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("checked_in");
+    // Weak GPS and late evening are ignored.
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 900 })).body.action).toBe("none");
+    at("2026-12-24T15:00:00Z"); // 8:30 PM IST
+    expect((await emp2.post("/attendance/ping", { lat: OFFICE.lat + 0.02, lng: OFFICE.lng, accuracy: 10 })).body.why).toBe("outside_hours");
   });
 });

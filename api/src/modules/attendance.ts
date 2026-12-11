@@ -218,6 +218,67 @@ attendanceRouter.post("/check-in", async (req, res) => {
   }
 });
 
+/**
+ * Live tracking (8 AM to 8 PM IST, while the app is open; the app pings every 2 minutes).
+ * Left the office area with an office check-in open → checked out automatically.
+ * Back inside after an automatic check-out today → checked in again automatically.
+ * Weak GPS readings are ignored, and a margin for GPS error avoids flapping at the edge.
+ */
+attendanceRouter.post("/ping", async (req, res) => {
+  const user = me(req);
+  const lat = Number(req.body?.lat), lng = Number(req.body?.lng), accuracy = Number(req.body?.accuracy ?? 9999);
+  const none = (why: string) => res.json({ action: "none", why });
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return none("bad_position");
+  if (!(accuracy <= MAX_GPS_ACCURACY_M)) return none("weak_gps");
+  const hour = Number(new Date(+now() + 330 * 60_000).toISOString().slice(11, 13));
+  if (hour < 8 || hour >= 20) return none("outside_hours");
+  const today = todayIST();
+  const locations = await query<{ id: string; name: string; type: string; lat: number; lng: number; radiusM: number }>(
+    `SELECT id, name, type, lat, lng, radius_m AS "radiusM" FROM locations WHERE active`,
+  );
+  if (!locations.length) return none("no_locations");
+  const near = locations.map((l) => ({ ...l, d: distanceMeters(lat, lng, l.lat, l.lng) })).sort((a, b) => a.d - b.d)[0]!;
+  const margin = Math.min(accuracy, 50);
+  const open = await one<{ id: string; mode: string }>(
+    "SELECT id, mode FROM attendance_sessions WHERE user_id = $1 AND status = 'open'",
+    [user.id],
+  );
+  if (open) {
+    if ((open.mode === "office" || open.mode === "client") && near.d > near.radiusM + margin) {
+      await query(
+        `UPDATE attendance_sessions SET out_at = $2, out_lat = $3, out_lng = $4, out_accuracy = $5, status = 'closed', auto_out = true,
+                minutes = GREATEST(0, floor(extract(epoch FROM ($2 - in_at)) / 60))::int
+         WHERE id = $1 AND status = 'open'`,
+        [open.id, now(), lat, lng, accuracy],
+      );
+      return res.json({ action: "checked_out", locationName: near.name });
+    }
+    return none("still_in");
+  }
+  if (near.d > Math.max(0, near.radiusM - margin)) return none("outside");
+  const last = await one<{ autoOut: boolean }>(
+    `SELECT auto_out AS "autoOut" FROM attendance_sessions WHERE user_id = $1 AND work_date = $2 ORDER BY in_at DESC LIMIT 1`,
+    [user.id, today],
+  );
+  if (!last?.autoOut) return none("not_auto");
+  const leave = await one(
+    "SELECT 1 FROM leave_requests WHERE user_id = $1 AND status = 'approved' AND half = 'none' AND $2 BETWEEN start_date AND end_date",
+    [user.id, today],
+  );
+  if (leave) return none("on_leave");
+  try {
+    await query(
+      `INSERT INTO attendance_sessions (user_id, work_date, mode, location_id, in_at, in_lat, in_lng, in_accuracy)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [user.id, today, near.type === "client" ? "client" : "office", near.id, now(), lat, lng, accuracy],
+    );
+  } catch (err) {
+    if ((err as { code?: string }).code === "23505") return none("already_in");
+    throw err;
+  }
+  res.json({ action: "checked_in", locationName: near.name });
+});
+
 attendanceRouter.post("/check-out", async (req, res) => {
   const user = me(req);
   const input = parse(checkOutSchema, req.body);
