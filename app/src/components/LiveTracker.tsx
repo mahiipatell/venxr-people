@@ -2,16 +2,70 @@
 // position; the server checks out someone who has left the office area and checks them
 // back in when they return. Silent on every failure: it must never break the app.
 import { useEffect } from "react";
+import { Capacitor, registerPlugin } from "@capacitor/core";
+import type { BackgroundGeolocationPlugin } from "@capacitor-community/background-geolocation";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useToast } from "./kit";
 
 const EVERY_MS = 2 * 60_000;
+const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>("BackgroundGeolocation");
+const istHour = () => Number(new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 13));
 
 export default function LiveTracker() {
   const qc = useQueryClient();
   const toast = useToast();
   useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    // Android app: a location service keeps running with the screen off or the app in the
+    // background (a notification shows while it runs), 8 AM to 8 PM.
+    let watcherId: string | null = null;
+    let lastSent = 0;
+    const onResult = (r: { action: string; locationName?: string }) => {
+      if (r.action === "checked_out" || r.action === "checked_in") {
+        qc.invalidateQueries();
+        toast({ text: r.action === "checked_out" ? `You left ${r.locationName ?? "the office"}, so you're checked out.` : `Back at ${r.locationName ?? "the office"}: checked in again.`, tone: "info", wide: true });
+      }
+    };
+    const start = async () => {
+      if (watcherId || istHour() < 8 || istHour() >= 20) return;
+      try {
+        watcherId = await BackgroundGeolocation.addWatcher(
+          {
+            backgroundTitle: "Venxr People",
+            backgroundMessage: "Tracking attendance at the office until 8 PM.",
+            requestPermissions: true,
+            stale: false,
+            distanceFilter: 25,
+          },
+          (loc, err) => {
+            if (err || !loc || Date.now() - lastSent < EVERY_MS) return;
+            lastSent = Date.now();
+            api<{ action: string; locationName?: string }>("/attendance/ping", { body: { lat: loc.latitude, lng: loc.longitude, accuracy: Math.round(loc.accuracy) } })
+              .then(onResult)
+              .catch(() => undefined);
+          },
+        );
+      } catch {
+        watcherId = null;
+      }
+    };
+    const stopIfLate = () => {
+      if (watcherId && (istHour() >= 20 || istHour() < 8)) {
+        BackgroundGeolocation.removeWatcher({ id: watcherId }).catch(() => undefined);
+        watcherId = null;
+      } else start();
+    };
+    start();
+    const id = setInterval(stopIfLate, EVERY_MS);
+    return () => {
+      clearInterval(id);
+      if (watcherId) BackgroundGeolocation.removeWatcher({ id: watcherId }).catch(() => undefined);
+    };
+  }, [qc, toast]);
+
+  useEffect(() => {
+    if (Capacitor.isNativePlatform()) return; // the Android app uses the background watcher above
     let stopped = false;
     let busy = false;
     const tick = async () => {
