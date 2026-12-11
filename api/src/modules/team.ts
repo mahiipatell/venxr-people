@@ -61,6 +61,7 @@ teamRouter.get("/today", async (req, res) => {
   const today = todayIST();
   const rows = await query(
     `SELECT u.id, u.name, u.designation, u.department, u.photo_file_id AS "photoId",
+            u.manager_id AS "managerId", mg.name AS "managerName",
             s.first_in AS "firstIn", s.open_now AS "openNow", s.modes, s.location_name AS "locationName",
             dr.kind AS "dayKind",
             lv.half AS "leaveHalf", lv.end_date AS "leaveEnd"
@@ -78,6 +79,7 @@ teamRouter.get("/today", async (req, res) => {
        SELECT half, end_date FROM leave_requests WHERE user_id = u.id AND status = 'approved'
          AND $1 BETWEEN start_date AND end_date LIMIT 1
      ) lv ON true
+     LEFT JOIN users mg ON mg.id = u.manager_id
      WHERE u.status = 'active' AND u.id <> $2 AND ($3::uuid[] IS NULL OR u.id = ANY($3::uuid[]))
      ORDER BY u.name`,
     [today, user.id, ids],
@@ -107,6 +109,8 @@ teamRouter.get("/today", async (req, res) => {
       name: r.name,
       designation: r.designation,
       department: r.department,
+      managerId: r.managerId,
+      managerName: r.managerName,
       photoUrl: r.photoId ? signFileLink(r.photoId) : null,
       group,
       checkedIn: Boolean(r.firstIn),

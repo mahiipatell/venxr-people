@@ -11,6 +11,10 @@ export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 // Icons: the exact 2px outline paths used in the design.
 const PATHS: Record<string, ReactNode> = {
   bell: <><path d="M6 9a6 6 0 1 1 12 0c0 6 3 7 3 7H3s3-1 3-7" /><path d="M10 20a2 2 0 0 0 4 0" /></>,
+  swap: <path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" />,
+  receipt: <><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z" /><path d="M9 8h6M9 12h6M9 16h3" /></>,
+  menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+  grid: <><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></>,
   back: <path d="M15 18l-6-6 6-6" />,
   next: <path d="M9 18l6-6-6-6" />,
   down: <path d="M6 9l6 6 6-6" />,
@@ -204,7 +208,8 @@ export function TopBar({ title, sub, hi, lead, back, right, bell = true }: { tit
   );
 }
 
-// Bottom navigation: employees get Leave and Attendance; managers and HR get Approvals and Team.
+// Bottom navigation (design: E15/M05): employees get Requests, Attendance and Company; managers
+// and HR get Approvals, Team and Company.
 export function BottomNav() {
   const me = useMe();
   const approvals = useQuery({
@@ -224,14 +229,14 @@ export function BottomNav() {
           { to: "/", label: "Home", icon: "home", end: true },
           { to: "/approvals", label: "Approvals", icon: "inbox", badge: waiting },
           { to: "/team", label: "Team", icon: "users" },
-          { to: "/requests", label: "Requests", icon: "list" },
+          { to: "/company", label: "Company", icon: "grid" },
           { to: "/profile", label: "Profile", icon: "user" },
         ]
       : [
           { to: "/", label: "Home", icon: "home", end: true },
-          { to: "/leave", label: "Leave", icon: "cal" },
           { to: "/requests", label: "Requests", icon: "list" },
           { to: "/attendance", label: "Attendance", icon: "clock" },
+          { to: "/company", label: "Company", icon: "grid" },
           { to: "/profile", label: "Profile", icon: "user" },
         ];
   return (

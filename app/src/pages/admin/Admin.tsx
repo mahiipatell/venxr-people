@@ -15,6 +15,8 @@ import { BadgeAdmin } from "./BadgeAdmin";
 import { AllClaims } from "../Expenses";
 import { Locations } from "./Locations";
 import { AttendanceAdmin } from "./AttendanceAdmin";
+import { AdminApprovals } from "./AdminApprovals";
+import { AdminAppraisals } from "./AdminAppraisals";
 
 export function useHrSummary() {
   return useQuery({
@@ -31,6 +33,7 @@ export default function Admin() {
   const links: { to: string; label: string; icon: IconName; n?: number }[] = [
     { to: "/admin/employees", label: "Employees", icon: "users" },
     { to: "/admin/attendance", label: "Attendance", icon: "pin" },
+    { to: "/admin/approvals", label: "Approvals", icon: "inbox" },
     { to: "/admin/onboarding", label: "Onboarding", icon: "user", n: summary?.onboardingOpen },
     { to: "/admin/corrections", label: "Missed check-outs", icon: "clock", n: summary?.pendingCorrections },
     { to: "/admin/offboarding", label: "Offboarding", icon: "flag", n: summary?.offboarding },
@@ -38,6 +41,7 @@ export default function Admin() {
     { to: "/admin/policies", label: "Policies", icon: "book" },
     { to: "/admin/expenses", label: "Expenses", icon: "wallet" },
     { to: "/admin/badges", label: "Badges", icon: "star" },
+    { to: "/admin/appraisals", label: "Appraisals", icon: "target" },
     { to: "/admin/locations", label: "Locations", icon: "map" },
   ];
   const badge = (n?: number) => (n ? <span className="st lil" style={{ marginLeft: "auto" }}>{n}</span> : null);
@@ -89,6 +93,8 @@ export default function Admin() {
           <Route path="expenses" element={<><Head title="Expenses" sub="Every claim by month and status. Approved claims are waiting for Finance to pay." /><AllClaims /></>} />
           <Route path="badges" element={<BadgeAdmin />} />
           <Route path="attendance" element={<AttendanceAdmin />} />
+          <Route path="approvals" element={<AdminApprovals />} />
+          <Route path="appraisals" element={<AdminAppraisals />} />
           <Route path="locations" element={<Locations />} />
           <Route path="*" element={<Navigate to="/admin/employees" replace />} />
         </Routes>

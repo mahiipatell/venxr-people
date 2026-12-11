@@ -1,5 +1,7 @@
-// Approvals (design: M01, M02). Approve shows an Undo toast; the decision is sent when the
-// toast closes (5 s), or straight away if the manager leaves the screen.
+// Approvals (design: M01, M02, M05, M08). Approve shows an Undo toast; the decision is sent when
+// the toast closes (10 s), or straight away if the manager leaves the screen. Tabs: your team,
+// requests you're covering while a lead is away, and (senior managers) your org, where you can
+// remind a lead or step in once a request has waited 2 working days.
 import { leaveName } from "@venxr/shared/src/leave";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -7,10 +9,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../lib/auth";
 import { api, fileUrl } from "../lib/api";
 import { dayList, dayRange, days, longYearDate } from "../lib/format";
-import { Avatar, Banner, EmptyState, Field, Icon, Sheet, Skeleton, Spinner, TopBar, cx, useToast } from "../components/kit";
+import { Avatar, Banner, EmptyState, Field, Icon, Sheet, Skeleton, Spinner, Status, TopBar, cx, useToast } from "../components/kit";
+import { StepInSheet, type StepInTarget } from "../components/StepIn";
 
 type Filter = "all" | "leave" | "wfh";
-const UNDO_MS = 5000;
+const UNDO_MS = 10_000;
+type Tab = "team" | "covering" | "org";
 
 const path = (item: any, action: "approve" | "reject") => `/approvals/${item.kind === "leave" ? "leave" : "day"}/${item.id}/${action}`;
 import { ExpenseCard } from "./Expenses";
@@ -22,7 +26,14 @@ export default function Approvals() {
   const qc = useQueryClient();
   const toast = useToast();
   const me = useMe();
-  const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ items: any[] }>("/approvals"), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ["approvals"], queryFn: () => api<{ items: any[]; org: any[]; away: any }>("/approvals"), refetchInterval: 30_000 });
+  const [tab, setTab] = useState<Tab>("team");
+  const [stepIn, setStepIn] = useState<StepInTarget | null>(null);
+  const nudge = useMutation({
+    mutationFn: (o: any) => api(`/approvals/${o.kind}/${o.id}/nudge`, { body: {} }),
+    onSuccess: (_d, o) => { toast({ text: `Reminder sent to ${firstName(o.approverName)}` }); qc.invalidateQueries({ queryKey: ["approvals"] }); },
+    onError: (e: Error) => toast({ text: e.message, tone: "info" }),
+  });
   const tasks = useQuery({ queryKey: ["offboarding-tasks"], queryFn: () => api<{ tasks: any[] }>("/offboarding/tasks") });
   const noms = useQuery({ queryKey: ["nominations"], queryFn: () => api<{ items: any[] }>("/badges/nominations") });
   const claims = useQuery({ queryKey: ["expenses", "inbox"], queryFn: () => api<{ claims: any[] }>("/expenses/inbox") });
@@ -103,7 +114,11 @@ export default function Approvals() {
     },
   });
 
-  const items = (q.data?.items ?? []).filter((i) => !hidden.has(keyOf(i)));
+  const all = (q.data?.items ?? []).filter((i) => !hidden.has(keyOf(i)));
+  const covering = all.filter((i) => i.coveringFor);
+  const org = q.data?.org ?? [];
+  const showTabs = covering.length > 0 || org.length > 0;
+  const items = !showTabs || tab === "team" ? all.filter((i) => !i.coveringFor) : tab === "covering" ? covering : [];
   const extra = (tasks.data?.tasks.length ?? 0) + (noms.data?.items.length ?? 0) + (claims.data?.claims.length ?? 0);
   const leaveCount = items.filter((i) => i.kind === "leave").length;
   const shown = items.filter((i) => filter === "all" || (filter === "leave" ? i.kind === "leave" : i.kind !== "leave"));
@@ -118,11 +133,38 @@ export default function Approvals() {
             <button className="btn sm" style={{ alignSelf: "flex-start" }} onClick={() => approve(failed.item)}><Icon name="retry" size="s" />Retry approve</button>
           </Banner>
         )}
-        {(tasks.data?.tasks ?? []).map((t) => <ClearanceCard key={`${t.userId}-${t.kind}`} task={t} />)}
-        {(noms.data?.items ?? []).map((n) => <NominationCard key={n.id} n={n} />)}
-        {(claims.data?.claims ?? []).map((c) => <ExpenseCard key={c.id} c={c} />)}
+        {q.data?.away && <AwayCard away={q.data.away} />}
+        {showTabs && (
+          <div className="seg" role="tablist" aria-label="Whose requests">
+            {([["team", "Your team", all.length - covering.length], ...(covering.length ? [["covering", "Covering", covering.length]] : []), ...(org.length ? [["org", "Your org", org.length]] : [])] as [Tab, string, number][]).map(([k, l, n]) => (
+              <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<span className="n">{n}</span></button>
+            ))}
+          </div>
+        )}
+        {tab === "covering" && covering[0] && (
+          <Banner tone="info" icon="swap"><p className="p">Covering for <span className="b">{covering[0].coveringFor}</span> while they're away. They see what you decide.</p></Banner>
+        )}
+        {tab === "org" && (
+          <div className="col" style={{ gap: 16 }}>
+            <p className="hint"><Icon name="info" size="s" />Requests waiting with your leads. Send a reminder any time; after 2 working days you can decide them yourself, with a reason.</p>
+            {org.map((o) => (
+              <article key={`${o.kind}-${o.id}`} className="card" style={{ padding: 16, gap: 8 }}>
+                <div className="row sp"><p className="p b">{o.userName}</p><Status tone={o.canStepIn ? "bad" : "wait"}>{o.waitingDays} {o.waitingDays === 1 ? "day" : "days"}</Status></div>
+                <p className="p">{o.what} · {o.startDate === o.endDate ? dayRange(o.startDate, o.endDate) : dayRange(o.startDate, o.endDate)}</p>
+                <p className="s">Waiting for {o.approverName}</p>
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="btn sm sec" style={{ flex: 1 }} disabled={!o.canNudge || nudge.isPending} onClick={() => nudge.mutate(o)}><Icon name="bell" size="s" />{o.canNudge ? "Remind" : "Reminded"}</button>
+                  <button className="btn sm" style={{ flex: 1 }} disabled={!o.canStepIn} title={o.canStepIn ? undefined : "Available after 2 working days"} onClick={() => setStepIn({ kind: o.kind, id: o.id, userName: o.userName, what: o.what.toLowerCase(), approverName: o.approverName })}>Step in</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+        {tab !== "org" && (tasks.data?.tasks ?? []).map((t) => <ClearanceCard key={`${t.userId}-${t.kind}`} task={t} />)}
+        {tab === "team" && (noms.data?.items ?? []).map((n) => <NominationCard key={n.id} n={n} />)}
+        {tab === "team" && (claims.data?.claims ?? []).map((c) => <ExpenseCard key={c.id} c={c} />)}
 
-        {q.isPending ? (
+        {tab === "org" ? null : q.isPending ? (
           <div className="col" aria-busy="true" style={{ gap: 16 }}>
             {[0, 1].map((k) => (
               <div key={k} className="card" style={{ gap: 16 }}>
@@ -155,7 +197,7 @@ export default function Approvals() {
                     <p className="p b">{item.userName}</p>
                     <p className="s">{item.designation}</p>
                   </div>
-                  {item.userId === me?.id ? <span className="st lil">Your request</span> : item.hrQueue && <span className="st lil">HR queue</span>}
+                  {item.userId === me?.id ? <span className="st lil">Your request</span> : item.coveringFor ? <span className="st lil">Covering</span> : item.hrQueue && <span className="st lil">HR queue</span>}
                 </div>
                 <div className="col" style={{ gap: 0 }}>
                   <p className="p b r8">
@@ -166,6 +208,7 @@ export default function Approvals() {
                   {item.kind === "leave" && <p className="s">{item.balanceWord ? `${item.balanceWord}: ` : "Balance "}{item.balance} left · {Math.round((item.balance - item.days) * 10) / 10} after this</p>}
                 </div>
                 {item.reason && <blockquote className="quote">“{item.reason}”</blockquote>}
+                <p className="s r8"><Icon name="clock" size="s" />{item.coveringFor ? `Sent to ${item.coveringFor}, moved to you while they're away` : item.waitingDays ? `Waiting ${item.waitingDays} working ${item.waitingDays === 1 ? "day" : "days"}` : "New today"}</p>
                 {item.reasonHidden && <p className="s r8"><Icon name="shield" size="s" />The reason stays private.</p>}
                 {item.documentUrl && <a className="lnk" href={fileUrl(item.documentUrl)!} target="_blank" rel="noreferrer"><Icon name="file" size="s" /> Medical certificate</a>}
                 {item.documentNeeded && (
@@ -183,6 +226,7 @@ export default function Approvals() {
           </>
         )}
       </main>
+      {stepIn && <StepInSheet target={stepIn} as="senior" onClose={() => setStepIn(null)} />}
       {rejecting && <RejectSheet item={rejecting} busy={reject.isPending} error={reject.error} onClose={() => setRejecting(null)} onReject={(comment) => reject.mutate({ item: rejecting, comment })} />}
     </>
   );
@@ -270,5 +314,28 @@ function NominationCard({ n }: { n: any }) {
       )}
       {decide.error && <p className="errt"><Icon name="warn" size="s" />{decide.error.message}</p>}
     </article>
+  );
+}
+
+/** Back from leave: what was decided for your team while you were away (M05). */
+function AwayCard({ away }: { away: { from: string; to: string; items: any[] } }) {
+  return (
+    <section className="card" style={{ gap: 16 }} aria-labelledby="wb">
+      <div className="r8"><span className="sq ok"><Icon name="check" /></span><h2 className="t3" id="wb" style={{ fontWeight: 700 }}>While you were away</h2></div>
+      <p className="p">{away.items.length} {away.items.length === 1 ? "request" : "requests"} from your team {away.items.length === 1 ? "was" : "were"} decided between {dayRange(away.from, away.to)}.</p>
+      <div className="list">
+        {away.items.map((i, k) => (
+          <div key={k} className="li" style={{ padding: 16, gap: 16 }}>
+            <Avatar name={i.userName} />
+            <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
+              <span className="p b">{i.userName}</span>
+              <span className="s">{i.kind === "leave" ? leaveName(i.what, true) : i.what} · {dayRange(i.startDate, i.endDate)} · by {i.decidedByName}</span>
+            </span>
+            <Status tone={i.status === "approved" ? "ok" : "bad"}>{i.status === "approved" ? "Approved" : "Rejected"}</Status>
+          </div>
+        ))}
+      </div>
+      <p className="hint"><Icon name="info" size="s" />New requests come back to you now.</p>
+    </section>
   );
 }

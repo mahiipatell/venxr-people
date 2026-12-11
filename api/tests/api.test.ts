@@ -194,13 +194,19 @@ describe("US7/US8 leave", () => {
   });
 
   it("approves in one tap, notifies, and the second decision loses", async () => {
-    const [a, b] = await Promise.all([
-      mgr.post(`/approvals/leave/${leaveId}/approve`),
-      hr.post(`/approvals/leave/${leaveId}/approve`),
-    ]);
-    expect([a.status, b.status].sort()).toEqual([200, 409]);
-    const loser = a.status === 409 ? a : b;
+    // HR can't decide a fresh request in the manager's queue (only once it's stuck for 3 working days).
+    const early = await hr.post(`/approvals/leave/${leaveId}/reject`, { comment: "Not now" });
+    expect(early.status).toBe(403);
+    const ok = await mgr.post(`/approvals/leave/${leaveId}/approve`);
+    expect(ok.status).toBe(200);
+    // A retry of the same tap is safe; a different decision afterwards loses and names who decided.
+    expect((await mgr.post(`/approvals/leave/${leaveId}/approve`)).status).toBe(200);
+    const loser = await mgr.post(`/approvals/leave/${leaveId}/reject`, { comment: "Clash" });
+    expect(loser.status).toBe(409);
     expect(loser.body.message).toMatch(/^Already approved by /);
+    const late = await hr.post(`/approvals/leave/${leaveId}/reject`, { comment: "Too late" });
+    expect(late.status).toBe(409);
+    expect(late.body.message).toMatch(/^Already approved by Manav/);
     const notes = await emp.get("/notifications");
     expect(notes.body.items[0].title).toBe("Your earned leave was approved");
     const o = await emp.get("/leave/overview");

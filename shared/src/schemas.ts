@@ -36,6 +36,8 @@ export const leaveCreateSchema = z
     endDate: isoDate,
     half: z.enum(["none", "first", "second"]).default("none"),
     reason: z.string().trim().min(3, "Add a short reason").max(500),
+    /** Managers only: who approves for their team while they're away. */
+    cover: z.enum(["manager", "hr"]).optional(),
   })
   .refine((v) => v.endDate >= v.startDate, { message: "End date can't be before the start date", path: ["endDate"] })
   .refine((v) => v.half === "none" || v.startDate === v.endDate, {

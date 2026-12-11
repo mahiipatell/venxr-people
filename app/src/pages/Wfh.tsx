@@ -73,7 +73,14 @@ export default function RequestWfh() {
   const needsReason = kind !== "wh_wfh";
   const overLimit = left !== null && picked.length > left;
   const blocker = picked.length === 0 ? null : overLimit ? `You have ${left} left` : needsReason && reason.trim().length < 3 ? "Add a reason to continue" : null;
-  const button = kind === "wh_wfh" ? "Confirm WFH today" : `Send to ${me.managerName?.split(" ")[0] ?? "HR"} · ${daysText(picked.length)}`;
+  const routing = useQuery({
+    queryKey: ["leave-routing"],
+    queryFn: () => api<{ approverName: string | null; toHR: boolean; managerName: string | null; managerAwayUntil: string | null }>("/leave/routing"),
+    staleTime: 60_000,
+  });
+  const rt = routing.data;
+  const approverFirst = rt ? (rt.toHR ? "HR" : rt.approverName?.split(" ")[0] ?? "HR") : me.managerName?.split(" ")[0] ?? "HR";
+  const button = kind === "wh_wfh" ? "Confirm WFH today" : `Send to ${approverFirst} · ${daysText(picked.length)}`;
   const canPick = (d: string) =>
     kind === "wfh" ? d >= noticeFrom : kind === "wh_wfh" ? d === today : kind === "wed_swap" ? new Date(`${d}T00:00:00Z`).getUTCDay() !== 3 : true;
 
@@ -81,6 +88,11 @@ export default function RequestWfh() {
     <>
       <TopBar title={TITLES[kind]} sub={kind === "wfh" ? "Tap every working day of the stretch" : kind === "on_duty" ? "Tap each day you want" : "Tap one day"} back />
       <main className="bd">
+        {rt?.managerAwayUntil && kind !== "wh_wfh" && (
+          <Banner tone="info" icon="info" role="status">
+            <p className="p"><span className="b">{rt.managerName?.split(" ")[0]} is on leave until {shortDate(rt.managerAwayUntil)}.</span> This goes to {rt.toHR ? "HR" : rt.approverName}, who covers for them.</p>
+          </Banner>
+        )}
         <div className="seg" role="radiogroup" aria-label="Request type">
           {kinds.map(([k, l]) => (
             <button key={k} role="radio" aria-checked={k === kind} className={k === kind ? "on" : ""} onClick={() => { setParams({ kind: k }, { replace: true }); setPicked([]); }}>

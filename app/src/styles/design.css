@@ -619,3 +619,18 @@ textarea.in{min-height:96px}
 .lvgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .lvgrid .t2{margin:2px 0}
 @media (max-width:700px){.lvgrid{grid-template-columns:1fr;gap:8px}}
+
+/* Side menu (E15) */
+.drawer{position:fixed;left:0;top:0;bottom:0;width:min(312px,86vw);background:var(--card,#fff);border-radius:0 32px 32px 0;z-index:60;display:flex;flex-direction:column;overflow:hidden;box-shadow:16px 0 40px rgba(5,5,69,.16);animation:drawerIn .24s cubic-bezier(.2,.8,.2,1)}
+@keyframes drawerIn{from{transform:translateX(-100%)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.drawer{animation:none}}
+body>.sheet{z-index:61}body>.scrim{z-index:59}
+.drawer .dhead{flex:none;background:#050545;color:#fff;padding:max(56px,calc(env(safe-area-inset-top) + 24px)) 24px 24px;position:relative}
+.drawer .dbody{display:flex;flex-direction:column;gap:16px;padding:16px;flex:1;min-height:0;overflow-y:auto}
+.drawer .dfoot{padding:8px 16px max(24px,env(safe-area-inset-bottom));border-top:1px solid var(--lavender)}
+.drawer .dsec{margin:0;padding:0 8px 8px;font:600 11px/16px var(--poppins);color:#4A4A68;text-transform:uppercase;letter-spacing:.06em}
+.mrow{display:flex;align-items:center;gap:16px;min-height:48px;padding:0 8px;border-radius:16px;text-decoration:none;color:var(--navy);background:none;border:0;width:100%;text-align:left;cursor:pointer;font:inherit}
+.mrow:hover{background:var(--hover,#F0F2FA)}
+.mrow.danger{color:var(--coral-ink)}
+:root[data-theme=dark] .drawer .dsec{color:#aab0d6}
+:root[data-theme=dark] .mrow{color:#E6EBF8}

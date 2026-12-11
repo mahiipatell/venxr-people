@@ -22,6 +22,11 @@ export default function Team() {
           <NavLink to="/team/calendar" className={({ isActive }) => (isActive ? "on" : "")}>Calendar</NavLink>
         </nav>
         {tab === "attendance" ? <AttendanceView /> : tab === "calendar" ? <CalendarView /> : <TodayView q={today} />}
+        <Link to="/team/reviews" className="li" style={{ padding: 16, gap: 16 }}>
+          <span className="sq ok"><Icon name="target" /></span>
+          <span className="col" style={{ gap: 0, flex: 1 }}><span className="p b">Goals and reviews</span><span className="s">Agree goals, rate your reports</span></span>
+          <Icon name="next" />
+        </Link>
       </main>
     </>
   );
@@ -35,8 +40,17 @@ const SECTIONS = [
   { key: "on_leave", label: "On leave" },
 ] as const;
 
+const GROUP_CHIP: Record<string, { t: string; tone: "ok" | "nav" | "lil" | "wait" }> = {
+  in_office: { t: "Office", tone: "ok" },
+  wfh: { t: "WFH", tone: "nav" },
+  on_duty: { t: "On duty", tone: "nav" },
+  on_leave: { t: "Leave", tone: "lil" },
+  not_in: { t: "Not in", tone: "wait" },
+};
+
 function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people: any[]; shift?: { start: string; end: string } }>> }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [by, setBy] = useState<"status" | "lead">("status");
   if (q.isPending) return <><Skeleton h={88} /><Skeleton h={240} /></>;
   if (q.error) return <ErrorState title="Couldn't load your team" onRetry={() => q.refetch()} />;
   const people = q.data!.people;
@@ -48,6 +62,8 @@ function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people
     ["Leave", n("on_leave"), "lil"],
     ["Not in", n("not_in"), "wait"],
   ];
+  // A senior manager sees people under several leads; let them group by lead (design M03).
+  const leads = [...new Map(people.map((p) => [p.managerId ?? "none", p.managerName ?? "No manager"])).entries()];
   return (
     <>
       <div className="row" style={{ gap: 8 }}>
@@ -58,7 +74,28 @@ function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people
           </div>
         ))}
       </div>
-      {SECTIONS.map((s) => {
+      {leads.length > 1 && (
+        <div className="r8" role="radiogroup" aria-label="Group by">
+          {(["status", "lead"] as const).map((v) => (
+            <button key={v} role="radio" aria-checked={by === v} className={cx("chip", by === v && "sel")} onClick={() => setBy(v)}>{v === "status" ? "By status" : "By lead"}</button>
+          ))}
+        </div>
+      )}
+      {by === "lead" && leads.length > 1 && leads.map(([id, name]) => {
+        const list = people.filter((p) => (p.managerId ?? "none") === id);
+        return (
+          <section key={id} className="card" style={{ padding: 16, gap: 8 }}>
+            <h2 className="s b" style={{ color: "var(--navy)" }}>{name}'s team · {list.length}</h2>
+            {list.map((p) => (
+              <div key={p.id} className="row" style={{ gap: 8 }}>
+                <div style={{ flex: 1, minWidth: 0 }}><PersonRow p={p} group={p.group} shiftStart={q.data!.shift?.start ?? DEFAULT_SHIFT.start} /></div>
+                {p.group !== "on_leave" && <Status tone={GROUP_CHIP[p.group]?.tone ?? "wait"}>{GROUP_CHIP[p.group]?.t ?? p.group}</Status>}
+              </div>
+            ))}
+          </section>
+        );
+      })}
+      {(by === "status" || leads.length < 2) && SECTIONS.map((s) => {
         const list = people.filter((p) => p.group === s.key);
         if (!list.length) return null;
         const limit = open[s.key] ? list.length : 4;

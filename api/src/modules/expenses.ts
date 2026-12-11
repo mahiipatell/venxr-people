@@ -1,3 +1,4 @@
+import { now } from "../lib/clock";
 // Expense claims (brief M5). Submitted -> Approved by the manager -> Paid by Finance or HR,
 // or Rejected with a reason at either step. Every step notifies the person who claimed.
 // Finance and HR see every claim, filter by month and status, and export CSV.
@@ -11,6 +12,7 @@ import { audit } from "../lib/audit";
 import { notify } from "../lib/notify";
 import { signFileLink } from "../lib/tokens";
 import { isHR, me, topOfOrg, type AuthUser } from "../middleware/auth";
+import { logEvent, mayDecide, tellApprover } from "../lib/routing";
 import { saveUpload } from "./files";
 
 export const expensesRouter = Router();
@@ -51,9 +53,9 @@ expensesRouter.post("/", upload.single("receipt"), async (req, res) => {
   const receiptId = await saveUpload(user.id, "receipt", req.file, RECEIPT_TYPES);
   const approverId = user.managerId && user.managerId !== user.id ? user.managerId : null;
   const row = await one<{ id: string }>(
-    `INSERT INTO expense_claims (user_id, category, amount_paise, spent_on, description, receipt_id, approver_id, request_key)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-    [user.id, input.category, Math.round(input.amount * 100), input.spentOn, input.description, receiptId, approverId, key],
+    `INSERT INTO expense_claims (user_id, category, amount_paise, spent_on, description, receipt_id, approver_id, request_key, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+    [user.id, input.category, Math.round(input.amount * 100), input.spentOn, input.description, receiptId, approverId, key, now()],
   );
   const title = `${user.name} claimed ${rupees(Math.round(input.amount * 100))}`;
   if (approverId) await notify(approverId, title, `${input.category} · ${input.description}`, "/approvals");
@@ -146,7 +148,7 @@ function filters(q: Record<string, unknown>) {
 
 async function lockClaim(client: any, id: string) {
   const c = await one<any>(
-    `SELECT id, user_id AS "userId", approver_id AS "approverId", status, amount_paise AS "amountPaise", category FROM expense_claims WHERE id = $1 FOR UPDATE`,
+    `SELECT id, user_id AS "userId", approver_id AS "approverId", status, amount_paise AS "amountPaise", category, created_at AS "createdAt" FROM expense_claims WHERE id = $1 FOR UPDATE`,
     [id],
     client,
   );
@@ -156,15 +158,18 @@ async function lockClaim(client: any, id: string) {
 
 expensesRouter.post("/:id/approve", async (req, res) => {
   const user = me(req);
+  const comment = String(req.body?.comment ?? "").trim().slice(0, 500);
   await tx(async (client) => {
     const c = await lockClaim(client, String(req.params.id));
-    if (c.userId === user.id && !topOfOrg(user)) throw forbidden("You can't approve your own claim.");
-    if (c.approverId !== user.id && !isHR(user)) throw forbidden("This claim isn't for you to approve.");
     if (c.status !== "submitted") {
       if (c.status === "approved" || c.status === "paid") return; // a repeated tap
       throw conflict("ALREADY_DECIDED", "This claim was already decided.");
     }
-    await client.query("UPDATE expense_claims SET status = 'approved', approved_by = $2, approved_at = now() WHERE id = $1", [c.id, user.id]);
+    // The manager approves; HR only for claims with no manager, or stuck 3 working days (with a reason).
+    const standing = await mayDecide(user, { requesterId: c.userId, approverId: c.approverId, createdAt: c.createdAt }, comment, client);
+    await client.query("UPDATE expense_claims SET status = 'approved', approved_by = $2, approved_at = now(), on_behalf_of = $3 WHERE id = $1", [c.id, user.id, standing.onBehalfOf]);
+    await logEvent(client, "expense", c.id, user.id, "approved", standing.onBehalfOf, comment);
+    if (standing.onBehalfOf) await tellApprover(client, standing.onBehalfOf, user, "an expense claim", "approved", comment);
     await notify(c.userId, `Your ${rupees(c.amountPaise)} claim is approved`, `${c.category} · Finance pays it next`, "/expenses", client);
     await client.query(
       `INSERT INTO notifications (user_id, title, body, link)
@@ -199,14 +204,20 @@ expensesRouter.post("/:id/reject", async (req, res) => {
   await tx(async (client) => {
     const c = await lockClaim(client, String(req.params.id));
     if (c.userId === user.id && !topOfOrg(user)) throw forbidden("You can't reject your own claim. Cancel it instead.");
-    const may = c.status === "submitted" ? c.approverId === user.id || isHR(user) : c.status === "approved" ? finance : false;
     if (c.status === "rejected") return;
-    if (!may) throw c.status === "submitted" || c.status === "approved" ? forbidden("This claim isn't for you to decide.") : conflict("ALREADY_DECIDED", "This claim was already decided.");
+    let onBehalf: string | null = null;
+    if (c.status === "submitted") {
+      onBehalf = (await mayDecide(user, { requesterId: c.userId, approverId: c.approverId, createdAt: c.createdAt }, comment, client)).onBehalfOf;
+    } else if (!(c.status === "approved" && finance)) {
+      throw c.status === "approved" ? forbidden("This claim isn't for you to decide.") : conflict("ALREADY_DECIDED", "This claim was already decided.");
+    }
     await client.query(
       "UPDATE expense_claims SET status = 'rejected', rejected_by = $2, rejected_at = now(), reject_reason = $3 WHERE id = $1",
       [c.id, user.id, comment],
     );
     await notify(c.userId, `Your ${rupees(c.amountPaise)} claim was rejected`, comment, "/expenses", client);
+    await logEvent(client, "expense", c.id, user.id, "rejected", onBehalf, comment);
+    if (onBehalf) await tellApprover(client, onBehalf, user, "an expense claim", "rejected", comment);
     await audit(user.id, "reject", "expense", c.id, null, { comment }, client);
   });
   res.json({ ok: true });

@@ -45,9 +45,12 @@ const server = app.listen(config.PORT, () => {
   console.log(`Venxr People API listening on port ${config.PORT}`);
 });
 
-// Mark forgotten check-outs as Incomplete every 10 minutes.
+// Every 10 minutes: mark forgotten check-outs Incomplete, move requests whose approver is
+// on leave to their cover, and remind approvers of requests waiting 2 working days.
+const { routeWaiting } = await import("./lib/routing");
 const timer = setInterval(() => {
   closeStaleSessions().catch((err) => console.error("closeStaleSessions failed:", err.message));
+  routeWaiting().catch((err) => console.error("routeWaiting failed:", err.message));
 }, 10 * 60 * 1000);
 
 // Shut down cleanly when Render restarts the service.

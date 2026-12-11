@@ -172,9 +172,9 @@ daysRouter.post("/", async (req, res) => {
 
     const approverId = await resolveApprover(user.id, client);
     await client.query(
-      `INSERT INTO day_requests (group_id, user_id, kind, date, reason, status, approver_id)
-       SELECT $1, $2, $3, d, $4, 'pending', $5 FROM unnest($6::date[]) d`,
-      [groupId, user.id, input.kind, input.reason, approverId, dates],
+      `INSERT INTO day_requests (group_id, user_id, kind, date, reason, status, approver_id, created_at)
+       SELECT $1, $2, $3, d, $4, 'pending', $5, $7 FROM unnest($6::date[]) d`,
+      [groupId, user.id, input.kind, input.reason, approverId, dates, now()],
     );
     const title = `${user.name} asked for ${DAY_LABEL[input.kind]}`;
     if (approverId) await notify(approverId, title, when, "/approvals", client);

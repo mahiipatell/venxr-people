@@ -70,6 +70,16 @@ leaveRouter.post("/", async (req, res) => {
       [user.id, input.leaveTypeId, quote.leaveYear, input.startDate, input.endDate, input.half, quote.days, input.reason, approverId, now()],
       client,
     );
+    // A manager going on leave picks who covers their team: their own manager, or HR (M05).
+    const reports = await one<{ n: number }>("SELECT count(*)::int AS n FROM users WHERE manager_id = $1 AND status = 'active'", [user.id], client);
+    if ((reports?.n ?? 0) > 0) {
+      const mgr = await one<{ managerId: string | null }>('SELECT manager_id AS "managerId" FROM users WHERE id = $1', [user.id], client);
+      const coverId = input.cover === "hr" || !mgr?.managerId ? null : mgr.managerId;
+      await client.query(
+        "INSERT INTO covers (manager_id, cover_id, from_date, to_date, leave_request_id) VALUES ($1, $2, $3, $4, $5)",
+        [user.id, coverId, input.startDate, input.endDate, row!.id],
+      );
+    }
     const when = input.startDate === input.endDate ? shortDate(input.startDate) : `${shortDate(input.startDate)} to ${shortDate(input.endDate)}`;
     const title = `${user.name} asked for leave`;
     const body = `${when} · ${quote.days} ${quote.days === 1 ? "day" : "days"}`;
@@ -78,6 +88,42 @@ leaveRouter.post("/", async (req, res) => {
     return { id: row!.id, ...quote };
   });
   res.status(201).json(created);
+});
+
+/**
+ * Who your requests go to right now, and why (E13): your manager, their cover while they're
+ * away, the next manager up, or HR. For managers, what going on leave means for their team (M05).
+ */
+leaveRouter.get("/routing", async (req, res) => {
+  const user = me(req);
+  const today = todayIST();
+  const approverId = await resolveApprover(user.id);
+  const [approver, manager, reports, waiting] = await Promise.all([
+    approverId ? one<{ name: string }>("SELECT name FROM users WHERE id = $1", [approverId]) : null,
+    one<{ id: string | null; name: string | null; awayUntil: string | null }>(
+      `SELECT m.id, m.name, (SELECT max(l.end_date) FROM leave_requests l WHERE l.user_id = m.id AND l.status = 'approved' AND l.half = 'none'
+               AND $2 BETWEEN l.start_date AND l.end_date) AS "awayUntil"
+       FROM users u LEFT JOIN users m ON m.id = u.manager_id WHERE u.id = $1`,
+      [user.id, today],
+    ),
+    one<{ n: number }>("SELECT count(*)::int AS n FROM users WHERE manager_id = $1 AND status = 'active'", [user.id]),
+    one<{ n: number }>(
+      `SELECT ((SELECT count(*) FROM leave_requests WHERE approver_id = $1 AND status = 'pending')
+             + (SELECT count(DISTINCT group_id) FROM day_requests WHERE approver_id = $1 AND status = 'pending')
+             + (SELECT count(*) FROM expense_claims WHERE approver_id = $1 AND status = 'submitted'))::int AS n`,
+      [user.id],
+    ),
+  ]);
+  res.json({
+    approverId,
+    approverName: approver?.name ?? null,
+    toHR: approverId === null,
+    managerName: manager?.name ?? null,
+    managerAwayUntil: manager?.awayUntil ?? null,
+    isManager: (reports?.n ?? 0) > 0,
+    waitingForMe: waiting?.n ?? 0,
+    myManagerName: manager?.name ?? null,
+  });
 });
 
 leaveRouter.get("/mine", async (req, res) => {

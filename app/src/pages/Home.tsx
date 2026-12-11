@@ -1,6 +1,7 @@
 // Home (design: E03, E04, E05). The check-in ring comes first: one tap to check in.
 // Location is read only at the tap; the server decides whether it's inside the geofence.
 import { leaveName } from "@venxr/shared/src/leave";
+import { MenuButton } from "../components/SideMenu";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -160,7 +161,7 @@ export default function Home() {
   return (
     <>
       <TopBar
-        lead={<Link to="/profile" aria-label="Your profile" style={{ textDecoration: "none" }}><Avatar name={me.name} photoUrl={me.photoUrl} tint="l2" /></Link>}
+        lead={<MenuButton />}
         hi={data ? dayTitle(data.today) : greeting()}
         title={`Hey ${firstName}`}
       />

@@ -109,3 +109,8 @@ export function shiftMinutes(s: { start: string; end: string }): number {
   const toMin = (hm: string) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
   return Math.max(60, toMin(s.end) - toMin(s.start));
 }
+
+/** 234000 paise → "₹2,340". */
+export function rupees(paise: number | null | undefined): string {
+  return `₹${Math.round((paise ?? 0) / 100).toLocaleString("en-IN")}`;
+}

@@ -19,6 +19,12 @@ const Person = lazy(() => import("./pages/Profile").then((m) => ({ default: m.Pe
 const OrgChart = lazy(() => import("./pages/Org"));
 const Badges = lazy(() => import("./pages/Badges"));
 const Expenses = lazy(() => import("./pages/Expenses"));
+const Company = lazy(() => import("./pages/Company"));
+const HowToStart = lazy(() => import("./pages/Company").then((m) => ({ default: m.HowToStart })));
+const MyGoals = lazy(() => import("./pages/Goals").then((m) => ({ default: m.MyGoals })));
+const PersonGoals = lazy(() => import("./pages/Goals").then((m) => ({ default: m.PersonGoals })));
+const TeamReviews = lazy(() => import("./pages/Goals").then((m) => ({ default: m.TeamReviews })));
+const ReviewDetail = lazy(() => import("./pages/Goals").then((m) => ({ default: m.ReviewDetail })));
 const Notifications = lazy(() => import("./pages/Info").then((m) => ({ default: m.Notifications })));
 const Policies = lazy(() => import("./pages/Info").then((m) => ({ default: m.Policies })));
 const PolicyDetail = lazy(() => import("./pages/Info").then((m) => ({ default: m.PolicyDetail })));
@@ -84,11 +90,15 @@ export default function App() {
         <Route path="attendance" element={<MyAttendance />} />
         {canApprove && <Route path="approvals" element={<Approvals />} />}
         {lead && <Route path="team/:tab?" element={<Team />} />}
-        {/* Employees reach Leave from the bottom bar, so it keeps the bar. */}
-        {!lead && <Route path="leave" element={<ApplyLeave />} />}
+        <Route path="company" element={<Company />} />
       </Route>
       <Route element={<Plain />}>
-        {lead && <Route path="leave" element={<ApplyLeave />} />}
+        <Route path="leave" element={<ApplyLeave />} />
+        <Route path="goals" element={<MyGoals />} />
+        <Route path="goals/:userId" element={<PersonGoals />} />
+        <Route path="reviews/:id" element={<ReviewDetail />} />
+        {lead && <Route path="team/reviews" element={<TeamReviews />} />}
+        <Route path="how-to-start" element={<HowToStart />} />
         <Route path="wfh" element={<RequestWfh />} />
         <Route path="missed/:id" element={<MissedCheckout />} />
         <Route path="notifications" element={<Notifications />} />

@@ -2,7 +2,7 @@
 // The server quotes every change, so the rules shown here are the rules it enforces.
 import { leaveName } from "@venxr/shared/src/leave";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays, eachDate, isWeekend, shortDate } from "@venxr/shared/src/dates";
 import { api, ApiError } from "../lib/api";
@@ -67,6 +67,14 @@ function LeaveForm({ overview }: { overview: Overview }) {
   const [reason, setReason] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [picking, setPicking] = useState(false);
+  // Who covers a manager's approvals while they're away (design E13: "Who approves while you're away?").
+  const [cover, setCover] = useState<"manager" | "hr">("manager");
+  const routing = useQuery({
+    queryKey: ["leave-routing"],
+    queryFn: () => api<{ approverName: string | null; toHR: boolean; managerName: string | null; managerAwayUntil: string | null; isManager: boolean; waitingForMe: number }>("/leave/routing"),
+    staleTime: 60_000,
+  });
+  const rt = routing.data;
 
   const earliest = type ? ((type.noticeDays > 0 && (type.noticeFromDays ?? 1) <= 1) ? addDays(overview.today, type.noticeDays) : addDays(overview.today, -type.backdateDays)) : overview.today;
   // Changing the type can make the picked dates invalid; clear them so the person picks again.
@@ -89,7 +97,7 @@ function LeaveForm({ overview }: { overview: Overview }) {
 
   const submit = useMutation({
     mutationFn: async () => {
-      const r = await api<{ id: string; documentRequired: boolean }>("/leave", { body: { leaveTypeId: typeId, startDate: start, endDate: end, half: effectiveHalf, reason: reason.trim() } });
+      const r = await api<{ id: string; documentRequired: boolean }>("/leave", { body: { leaveTypeId: typeId, startDate: start, endDate: end, half: effectiveHalf, reason: reason.trim(), ...(rt?.isManager && effectiveHalf === "none" ? { cover } : {}) } });
       if (file) {
         // The request is saved first; a failed upload can be retried from My requests.
         try {
@@ -109,7 +117,7 @@ function LeaveForm({ overview }: { overview: Overview }) {
           ? "Request sent. The certificate didn't upload. Add it from My requests."
           : r.documentRequired && !file
             ? "Request sent. Add the certificate within 2 days."
-            : `Request sent to ${me.managerName?.split(" ")[0] ?? "HR"}`,
+            : `Request sent to ${rt ? (rt.approverName?.split(" ")[0] ?? "HR") : me.managerName?.split(" ")[0] ?? "HR"}`,
         tone: r.uploadFailed ? "info" : "ok",
         wide: true,
       });
@@ -119,7 +127,8 @@ function LeaveForm({ overview }: { overview: Overview }) {
 
   const quoteError = quote.error instanceof ApiError ? quote.error : null;
   const datesError = quoteError && ["NOTICE", "TOO_LATE", "TOO_LONG", "OVERLAP", "DAY_CLASH", "NO_WORKING_DAYS", "CROSSES_YEAR_END", "BEFORE_JOINING", "BAD_DATES"].includes(quoteError.code);
-  const approver = me.managerName ? `Send to ${me.managerName.split(" ")[0]}` : "Send to HR";
+  const approverFirst = rt ? (rt.toHR ? "HR" : rt.approverName?.split(" ")[0]) : me.managerName?.split(" ")[0] ?? "HR";
+  const approver = `Send to ${approverFirst ?? "HR"}`;
   const blocker = !start
     ? "Pick your dates to continue"
     : quoteError
@@ -133,6 +142,14 @@ function LeaveForm({ overview }: { overview: Overview }) {
   return (
     <>
       <main className="bd">
+        {rt?.managerAwayUntil && (
+          <Banner tone="info" icon="info" role="status">
+            <p className="p">
+              <span className="b">{rt.managerName?.split(" ")[0]} is on leave until {shortDate(rt.managerAwayUntil)}.</span>{" "}
+              This goes to {rt.toHR ? "HR" : rt.approverName}, who covers for them.
+            </p>
+          </Banner>
+        )}
         <section className="col" style={{ gap: 8 }} aria-labelledby="lt">
           <h2 id="lt" className="fl">Leave type<span className="req" aria-hidden="true">*</span></h2>
           <div className="r8 wrap" role="radiogroup" aria-labelledby="lt">
@@ -184,7 +201,27 @@ function LeaveForm({ overview }: { overview: Overview }) {
           </div>
         )}
 
-        <Field label="Reason" required htmlFor="reason" hint="Your manager sees this.">
+        {rt?.isManager && effectiveHalf === "none" && (
+          <section className="col" style={{ gap: 8 }} aria-labelledby="cv">
+            <h2 id="cv" className="fl">Who approves your team while you're away?</h2>
+            {rt.managerName ? (
+              <div className="seg" role="radiogroup" aria-labelledby="cv">
+                {([["manager", rt.managerName.split(" ")[0]], ["hr", "HR"]] as const).map(([v, l]) => (
+                  <button key={v} role="radio" aria-checked={cover === v} className={cover === v ? "on" : ""} onClick={() => setCover(v)}>{l}</button>
+                ))}
+              </div>
+            ) : null}
+            <p className="hint">Their requests go to {cover === "hr" || !rt.managerName ? "HR" : rt.managerName.split(" ")[0]} on the days you're on leave, then come back to you.</p>
+            {rt.waitingForMe > 0 && (
+              <Banner tone="warn" icon="warn">
+                <p className="p"><span className="b">{rt.waitingForMe} {rt.waitingForMe === 1 ? "request is" : "requests are"} waiting for you.</span> Decide {rt.waitingForMe === 1 ? "it" : "them"} before you go, or {rt.waitingForMe === 1 ? "it moves" : "they move"} to your cover once your leave starts.</p>
+                <Link to="/approvals" className="btn sm sec" style={{ alignSelf: "flex-start" }}>Open approvals</Link>
+              </Banner>
+            )}
+          </section>
+        )}
+
+        <Field label="Reason" required htmlFor="reason" hint={`${approverFirst ?? "Your manager"} sees this.`}>
           <textarea id="reason" className="in" maxLength={500} placeholder="Family function in Jaipur" value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
 

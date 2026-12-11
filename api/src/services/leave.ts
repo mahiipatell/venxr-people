@@ -334,9 +334,19 @@ export async function checkLeaveRequest(
  * the next manager up. `null` means the shared HR queue.
  */
 export async function resolveApprover(userId: string, db: Db = pool): Promise<string | null> {
+  const next = await resolveApproverFrom(userId, db);
+  return next === userId ? null : next;
+}
+
+/**
+ * The approver for someone whose chain starts at `startId`'s manager: the first active manager
+ * not on full-day leave today; a manager who is away and picked a cover sends it to the cover
+ * (or HR, null). With no one above, HR (null).
+ */
+export async function resolveApproverFrom(startId: string, db: Db = pool): Promise<string | null> {
   const today = todayIST();
-  let current = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [userId], db);
-  const seen = new Set<string>([userId]);
+  let current = await one<{ managerId: string | null }>(`SELECT manager_id AS "managerId" FROM users WHERE id = $1`, [startId], db);
+  const seen = new Set<string>([startId]);
   while (current?.managerId && !seen.has(current.managerId)) {
     const managerId = current.managerId;
     seen.add(managerId);
@@ -349,6 +359,11 @@ export async function resolveApprover(userId: string, db: Db = pool): Promise<st
       db,
     );
     if (m && m.active && !m.onLeave) return managerId;
+    if (m && m.active && m.onLeave) {
+      const { coverFor } = await import("../lib/routing");
+      const cover = await coverFor(managerId, today, db);
+      if (cover !== undefined) return cover;
+    }
     current = m ? { managerId: m.managerId } : undefined;
   }
   return null;
