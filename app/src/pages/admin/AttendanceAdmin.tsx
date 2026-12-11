@@ -3,6 +3,7 @@
 import { leaveName } from "@venxr/shared/src/leave";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { addDays } from "@venxr/shared/src/dates";
 import { api, downloadCsv } from "../../lib/api";
 import { clock, dayTitle, hoursMinutes, todayIST } from "../../lib/format";
@@ -96,7 +97,7 @@ export function AttendanceAdmin() {
             {shown.map(({ r, s }) => (
               <div key={r.id} className="li" style={{ padding: "12px 16px", alignItems: "flex-start" }}>
                 <span className="col" style={{ gap: 2, flex: 1, minWidth: 0 }}>
-                  <span className="p b">{r.name}</span>
+                  <Link to={`/admin/attendance/${r.id}`} className="p b lnk">{r.name}</Link>
                   <span className="s">{r.employeeCode} · {r.department}</span>
                   <span className="s">In {times(r)} · Out {outTime(r)} · {worked(r)}</span>
                 </span>
@@ -113,7 +114,7 @@ export function AttendanceAdmin() {
               <tbody>
                 {shown.map(({ r, s }) => (
                   <tr key={r.id}>
-                    <td><div><span className="b">{r.name}</span><span className="s" style={{ display: "block" }}>{r.employeeCode} · {r.designation}</span></div></td>
+                    <td><div><Link to={`/admin/attendance/${r.id}`} className="b lnk" title="Day-by-day log with time outside">{r.name}</Link><span className="s" style={{ display: "block" }}>{r.employeeCode} · {r.designation}</span></div></td>
                     <td>{r.department}</td>
                     <td><Status tone={r.incomplete ? "bad" : s.tone}>{r.incomplete ? "Incomplete" : s.label}</Status></td>
                     <td className="nw">{times(r)}</td>

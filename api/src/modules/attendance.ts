@@ -353,6 +353,32 @@ attendanceRouter.get("/week", async (req, res) => {
   res.json({ from: monday, to: today, onSiteMinutes: onSite, pausedMinutes: paused, days: r?.days ?? 0 });
 });
 
+/**
+ * HR and super-admin: one person's month, day by day. Check-in, check-out, time in the
+ * office, time paused (outside the boundary) and every pause with its times.
+ */
+attendanceRouter.get("/of/:userId", async (req, res) => {
+  const user = me(req);
+  if (!isHR(user)) throw forbidden("Only HR can see this.");
+  const month = /^\d{4}-\d{2}$/.test(String(req.query.month)) ? String(req.query.month) : todayIST().slice(0, 7);
+  const person = await one<{ id: string; name: string; designation: string; department: string; employeeCode: string }>(
+    `SELECT id, name, designation, department, employee_code AS "employeeCode" FROM users WHERE id = $1`,
+    [req.params.userId],
+  );
+  if (!person) throw forbidden("No such person.");
+  const sessions = await query(
+    `SELECT s.id, s.work_date AS "workDate", s.mode, l.name AS "locationName", s.in_at AS "inAt", s.out_at AS "outAt",
+            s.status, s.minutes, s.paused_minutes AS "pausedMinutes", s.paused_at AS "pausedAt", s.auto_out AS "autoOut",
+            COALESCE((SELECT json_agg(json_build_object('startedAt', p.started_at, 'endedAt', p.ended_at, 'minutes', p.minutes) ORDER BY p.started_at)
+                      FROM attendance_pauses p WHERE p.session_id = s.id), '[]') AS pauses
+     FROM attendance_sessions s LEFT JOIN locations l ON l.id = s.location_id
+     WHERE s.user_id = $1 AND to_char(s.work_date, 'YYYY-MM') = $2
+     ORDER BY s.work_date DESC, s.in_at`,
+    [person.id, month],
+  );
+  res.json({ person, month, sessions });
+});
+
 /** Every pause of one session: when it started and ended, and for how long. */
 attendanceRouter.get("/sessions/:id/pauses", async (req, res) => {
   const user = me(req);

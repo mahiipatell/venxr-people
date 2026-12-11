@@ -15,6 +15,7 @@ import { BadgeAdmin } from "./BadgeAdmin";
 import { AllClaims } from "../Expenses";
 import { Locations } from "./Locations";
 import { AttendanceAdmin } from "./AttendanceAdmin";
+import AttendanceLog from "./AttendanceLog";
 import { AdminApprovals } from "./AdminApprovals";
 import { AdminAppraisals } from "./AdminAppraisals";
 
@@ -93,6 +94,7 @@ export default function Admin() {
           <Route path="expenses" element={<><Head title="Expenses" sub="Every claim by month and status. Approved claims are waiting for Finance to pay." /><AllClaims /></>} />
           <Route path="badges" element={<BadgeAdmin />} />
           <Route path="attendance" element={<AttendanceAdmin />} />
+          <Route path="attendance/:userId" element={<AttendanceLog />} />
           <Route path="approvals" element={<AdminApprovals />} />
           <Route path="appraisals" element={<AdminAppraisals />} />
           <Route path="locations" element={<Locations />} />

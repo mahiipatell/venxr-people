@@ -343,3 +343,15 @@ describe("Automatic check-in and check-out", () => {
     expect((await emp.post("/attendance/ping", { lat: OFFICE.lat, lng: OFFICE.lng, accuracy: 10 })).body.action).toBe("none");
   });
 });
+
+describe("HR attendance log", () => {
+  it("shows HR each day with time paused and every pause; others can't see it", async () => {
+    const r = await hr.get(`/attendance/of/${ids.emp2}?month=2026-12`);
+    expect(r.status).toBe(200);
+    const day = r.body.sessions.find((s: any) => s.workDate === "2026-12-24");
+    expect(day.pausedMinutes).toBe(75);
+    expect(day.pauses.map((p: any) => p.minutes)).toEqual([45, 30]);
+    expect((await emp.get(`/attendance/of/${ids.emp2}?month=2026-12`)).status).toBe(403);
+    expect((await sa.get(`/attendance/of/${ids.emp2}?month=2026-12`)).status).toBe(200);
+  });
+});
