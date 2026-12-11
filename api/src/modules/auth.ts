@@ -68,6 +68,9 @@ authRouter.post("/otp/request", async (req, res) => {
     await sendLoginCode(email, user.name, code);
   } catch (err) {
     console.error("Email send failed:", (err as Error).message);
+    // The email never went out, so drop the code: the person can try again straight away
+    // instead of being told "a code was just sent".
+    await pool.query("DELETE FROM otp_codes WHERE email = $1 AND used_at IS NULL", [email]);
     throw new AppError(502, "EMAIL_FAILED", "We couldn't send the email. Try again, or ask HR for a login code.");
   }
   res.json({ sent: true, ...(config.showOtp ? { devCode: code } : {}) });

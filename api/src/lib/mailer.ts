@@ -50,6 +50,24 @@ async function gmailAccessToken(): Promise<string> {
   return gmailToken.value;
 }
 
+/** Startup check: says which Gmail setting is wrong without printing any of them. */
+export async function checkGmail(): Promise<void> {
+  if (!gmailApi) return;
+  const id = config.GMAIL_CLIENT_ID!, secret = config.GMAIL_CLIENT_SECRET!, token = config.GMAIL_REFRESH_TOKEN!;
+  const shape = [
+    id.endsWith(".apps.googleusercontent.com") ? null : "GMAIL_CLIENT_ID should end with .apps.googleusercontent.com",
+    secret.startsWith("GOCSPX-") ? null : "GMAIL_CLIENT_SECRET should start with GOCSPX-",
+    token.startsWith("1//") ? null : "GMAIL_REFRESH_TOKEN should start with 1//",
+  ].filter(Boolean);
+  for (const s of shape) console.error(`Gmail setup: ${s}`);
+  try {
+    await gmailAccessToken();
+    console.log("Gmail setup: OK, Google accepted the settings");
+  } catch (err) {
+    console.error(`Gmail setup: Google refused the settings: ${(err as Error).message.replace(/\s+/g, " ")}`);
+  }
+}
+
 const b64url = (s: string | Buffer) => Buffer.from(s).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const mimeWord = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s).toString("base64")}?=`);
 

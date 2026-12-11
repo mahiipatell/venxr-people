@@ -34,8 +34,9 @@ await migrate();
 await initSecret();
 await seedBase();
 
-const { mailerMode } = await import("./lib/mailer");
+const { mailerMode, checkGmail } = await import("./lib/mailer");
 console.log(`Login codes are sent by: ${mailerMode}`);
+void checkGmail();
 
 const app = createApp();
 const server = app.listen(config.PORT, () => {
