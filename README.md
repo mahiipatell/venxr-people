@@ -1,25 +1,46 @@
 # Venxr People
 
-Venxr's HR app: GPS attendance, leave, WFH and On duty requests, approvals, a people directory and HR policies. It runs as one hybrid app on Android and iPhone: an installable PWA from one link, plus an Android APK built from the same code with Capacitor.
+**A complete, live HR app — designed, built, tested and shipped in 1.5 days.**
 
-- **App:** https://venxr-people.vercel.app
-- **API:** https://venxr-people-api.onrender.com (`/health` to check it's up)
-- **Android APK:** the `latest-apk` release on GitHub (built automatically on every push)
+Venxr People is the HR app for [Venxr](https://www.venxr.tech), an AI-powered AdTech company in Pune. It started as a 1.5-day internship assignment: *"build an HR app for attendance, leave and WFH."* Instead of a prototype, it went live: real employees log in, check in at the office, apply for leave, and HR runs the company from it.
+
+> **Why "Venxr People"?** It's Venxr's *people* app: everything about the people who work at Venxr (their attendance, time off, approvals, goals and policies) in one place. "People" is what modern companies call HR: it's about people, not paperwork.
+
+- **Live app:** https://venxr-people.vercel.app
+- **Android app:** the `latest-apk` release (built automatically from this repo)
+- **API health:** https://venxr-people-api.onrender.com/health
+
+## What makes it stand out
+
+- **Live geofenced attendance.** HR draws the office as a 4-corner boundary on a satellite map. Check-in only works inside it. Step out and the work clock **pauses automatically** with a live "outside for 4:27" timer; walk back in and it **resumes**. Arrive and you're checked in; leave after your shift and you're checked out. Every trip out is logged, and HR sees a day-by-day time log for each employee.
+- **Real company policy, enforced in code.** Venxr's actual Leave and WFH policy PDFs became rules: 24 leaves a year usable any time, pro-rata for new joiners, carry-over, Women's health WFH for women only (2 a month, no carry-over), fixed Wednesday WFH, notice periods, sick-leave certificates.
+- **Approvals that never get stuck.** One-tap approve with undo. If a manager is on leave, requests go to whoever covers for them; after 2 working days a senior manager can step in, after 3 HR can — always recorded on whose behalf.
+- **Everything a company needs.** Expenses with receipts, goals and appraisal cycles, badges, policy library with acknowledgements, org chart, team calendar, bulk CSV onboarding with invite emails, missed check-out fixes, audit log.
+- **Web + Android from one codebase.** Installable PWA, plus an Android app with background location tracking.
+- **Built to be trusted.** All rules run on the server (the phone only sends readings), password-less email-code login, role-based access, 120+ automated tests against a real Postgres database.
+
+## Built in 1.5 days
+
+| | |
+| --- | --- |
+| **Time** | ~1.5 days, from assignment brief to a live app used by real employees |
+| **Scope** | Employee, manager, HR and super-admin experiences; web and Android |
+| **Quality** | 120+ API tests, shared validation between app and server, CI on every push |
+| **Design** | Matches the Venxr design prototype screen for screen, light and dark mode |
 
 ## Features
 
 | Area | What it does |
 | --- | --- |
-| Login | Work email + 6-digit code. Only emails HR has added can log in. HR can show a one-time code if the email lands in Junk. |
-| Onboarding | Four steps on first login. HR's fields are locked; the employee adds photo, phone, gender and emergency contact. |
-| GPS attendance | One-tap check-in inside the office or client-site geofence (100 m), checked on the server. Location is read only at check-in and check-out, after consent. Live hh:mm counter. Check-out from anywhere. |
-| Missed check-out | Sessions still open after 16 hours become Incomplete (0 minutes). The employee reports the real time; HR corrects it. |
-| Leave | One shared casual/sick balance: 2 days a month (1 on probation), April–March year, up to 3 days carried over. 7-day notice for casual, a document for sick leave over 3 days, half days, no weekends or holidays deducted. |
-| WFH, women's health, On duty | 2 WFH days a month (manager approves). 2 extra women's health WFH days for women, approved automatically and shown to managers only as "WFH". On duty for travel and client meetings. |
-| Approvals | Direct manager, or the next manager up if they're on leave, or HR. One-tap approve; reject needs a comment. In-app notifications. |
-| Team views | Today's board (in office / WFH / On duty / on leave / not in), attendance by day, CSV export, month calendar. Managers see their reporting line; HR sees everyone. |
-| HR admin | Employees, CSV import (row-level errors), balance adjustments, leave rules, holidays, missed check-outs, company CSV, audit log. Super-admin: office locations and roles. |
-| Policies | Generalised HR policies (templates for HR to confirm), searchable in the app. |
+| Login | Work email + 6-digit code; only people HR has added can sign in. |
+| Attendance | Geofenced check-in (circle or 4-corner boundary), automatic pause/resume, auto check-in/out, weekly totals, full time log for HR. |
+| Leave | 24 days a year available up front, earned and sick from one balance, half days, mental health, maternity, paternity, unpaid; leave configurator for HR. |
+| WFH | Fixed Wednesday WFH, Extended WFH stretches, Women's health WFH (women only), On duty. |
+| Approvals | Direct manager, cover when away, senior-manager and HR step-in, reminders, history, undo. |
+| Team | Today's board, attendance, calendar, group by lead. |
+| Performance | Weighted goals, progress updates, self-review, manager rating, skip-level check, HR appraisal cycles. |
+| Company | People directory, reporting line, teams, badges feed, policies with versions and "I have read this". |
+| HR admin | Employees, CSV import with invites, locations on a satellite map, leave types, holidays, missed check-outs, approvals view, attendance logs, audit log. |
 
 ## Tech stack
 
