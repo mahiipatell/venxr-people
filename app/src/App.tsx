@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import LiveTracker from "./components/LiveTracker";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./lib/auth";
@@ -31,10 +31,27 @@ const Approvals = lazy(() => import("./pages/Approvals"));
 const Team = lazy(() => import("./pages/Team"));
 const Admin = lazy(() => import("./pages/admin/Admin"));
 
+/** Loading screen. If the server is waking up (free hosting sleeps when idle), say so after 3 s. */
 function Splash() {
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setSecs((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, []);
   return (
-    <div className="center" style={{ minHeight: "100dvh", justifyContent: "center", background: "var(--navy)" }} aria-label="Loading">
+    <div className="center" style={{ minHeight: "100dvh", justifyContent: "center", background: "var(--navy)", gap: 24 }} aria-label="Loading">
       <LogoMark size={64} light />
+      {secs >= 3 && (
+        <div className="col" style={{ gap: 8, alignItems: "center", textAlign: "center", padding: "0 24px" }} role="status">
+          <p className="t3" style={{ color: "#fff" }}>Waking up the server…</p>
+          <p className="s" style={{ color: "#83C2F8", maxWidth: 320 }}>
+            It sleeps when no one has used it for a while. This takes up to a minute, then it's fast. ({secs}s)
+          </p>
+          <div className="bar" style={{ width: 200, height: 6, background: "rgba(255,255,255,.15)" }} aria-hidden="true">
+            <span style={{ width: `${Math.min(100, (secs / 50) * 100)}%`, background: "#83C2F8", transition: "width 1s linear" }} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
