@@ -68,8 +68,8 @@ export default function Login() {
   return (
     <div className={DEMO ? "login-stage demo" : "login-stage"}>
     <div className="ph login" style={{ "--lift": `${-lift.by}px` } as CSSProperties}>
-      <LoginHero compact={step === "code" || Boolean(notSetUp)} short={lift.short} mini={DEMO} />
-      <main className="bd" style={DEMO ? { justifyContent: "flex-start", padding: "12px 20px 12px", flex: "none" } : { justifyContent: "flex-end", padding: "24px 24px 40px", flex: "none" }}>
+      <LoginHero compact={step === "code" || Boolean(notSetUp)} short={lift.short} />
+      <main className="bd" style={{ justifyContent: "flex-end", padding: "24px 24px 40px", flex: "none" }}>
 
         {DEMO ? (
           <DemoChooser onSession={signIn} />
@@ -198,20 +198,20 @@ function useKeyboardLift() {
 }
 
 /** The navy welcome panel from the design's login: brand, floating cards, headline. */
-function LoginHero({ compact, short, mini }: { compact?: boolean; short?: boolean; mini?: boolean }) {
+function LoginHero({ compact, short }: { compact?: boolean; short?: boolean }) {
   const cards: { tone: string; icon: "check" | "cal" | "home"; title: string; sub: string; cls: string }[] = [
     { tone: "#04ca95", icon: "check", title: "You're in", sub: "Checked in at 9:42 AM", cls: "f1" },
     { tone: "#b8a9fe", icon: "cal", title: "Leave approved", sub: "17 to 18 Dec · Ananya", cls: "f2" },
     { tone: "#83c2f8", icon: "home", title: "WFH approved", sub: "Tue, 22 Dec", cls: "f3" },
   ];
   return (
-    <section className={cx("hero", compact && "compact", mini && "mini")}>
+    <section className={cx("hero", compact && "compact")}>
       <div className="r8 brand">
         <LogoMark size={32} light />
         <span>Venxr <span style={{ color: "var(--sky)", fontWeight: 500 }}>People</span></span>
       </div>
       <div className="ring-deco" aria-hidden="true" />
-      {cards.slice(0, mini ? 3 : compact || short ? 2 : 3).map((c) => (
+      {cards.slice(0, compact || short ? 2 : 3).map((c) => (
         <div key={c.title} className={cx("float", c.cls)} style={{ background: c.tone }} aria-hidden="true">
           <span className="fi"><Icon name={c.icon} /></span>
           <span className="col" style={{ gap: 0, minWidth: 0, whiteSpace: "nowrap" }}>
@@ -279,13 +279,13 @@ function DemoChooser({ onSession }: { onSession: (s: { accessToken: string; refr
     { as: "hr", icon: "shield", title: "Try as HR", who: "Sneha · HR: people, attendance logs, policies, settings" },
   ];
   return (
-    <div className="col" style={{ gap: 8 }}>
-      <div className="col" style={{ gap: 2, marginBottom: 4 }}>
-        <p className="t3" style={{ fontWeight: 700 }}>Explore the live demo</p>
+    <div className="col" style={{ gap: 12 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <p className="t2">Explore the live demo</p>
         <p className="s">A fictional company, {DEMO_COMPANY}, with 30 people and a month of real-looking activity. Nothing you do here is real, and it all resets every night.</p>
       </div>
       {roles.map((r) => (
-        <button key={r.as} className="li" style={{ border: 0, width: "100%", textAlign: "left", cursor: "pointer", padding: "8px 14px" }} disabled={busy !== null} onClick={() => go(r.as)}>
+        <button key={r.as} className="li" style={{ border: 0, width: "100%", textAlign: "left", cursor: "pointer", padding: 16 }} disabled={busy !== null} onClick={() => go(r.as)}>
           <span className="sq"><Icon name={r.icon} /></span>
           <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
             <span className="p b" style={{ color: "var(--navy)" }}>{r.title}</span>
