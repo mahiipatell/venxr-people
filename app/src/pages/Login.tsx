@@ -66,7 +66,7 @@ export default function Login() {
   }
 
   return (
-    <div className="login-stage">
+    <div className={DEMO ? "login-stage demo" : "login-stage"}>
     <div className="ph login" style={{ "--lift": `${-lift.by}px` } as CSSProperties}>
       <LoginHero compact={step === "code" || Boolean(notSetUp)} short={lift.short} />
       <main className="bd" style={{ justifyContent: "flex-end", padding: "24px 24px 40px", flex: "none" }}>
