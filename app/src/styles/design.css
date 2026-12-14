@@ -547,9 +547,22 @@ button.card.goal:hover{box-shadow:var(--shadow-h)}
 .ov-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
 @media (max-width:700px){.ov-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .side .grp{margin:16px 12px 4px;font:600 11px/16px var(--poppins);letter-spacing:.06em;text-transform:uppercase;color:rgba(183,210,255,.7)}
-/* Demo login: one screen, no scrolling (scroll only as a fallback on very short screens). */
+/* Demo login: same design, a size smaller, so it fits one screen. The hero takes the space left over. */
 .login-stage.demo .ph.login{overflow-y:auto;overscroll-behavior:none}
-.hero.bare{flex:0 0 auto;min-height:0;height:auto;padding:calc(max(40px,env(safe-area-inset-top)) + 56px) 24px 28px}
-.hero.bare .hl{position:static}
-.hero.bare h1{font-size:34px;line-height:40px}
-@media (max-height:640px){.hero.bare{padding-top:calc(max(24px,env(safe-area-inset-top)) + 44px);padding-bottom:20px}.hero.bare h1{font-size:28px;line-height:34px}.hero.bare .brand{top:max(24px,env(safe-area-inset-top))}}
+.hero.mini{flex:1 1 auto;min-height:326px;border-radius:0 0 32px 32px}
+.hero.mini .brand{top:max(28px,env(safe-area-inset-top));font-size:15px}
+.hero.mini .ring-deco{width:220px;height:220px;right:-84px;top:-60px;border-width:32px}
+.hero.mini .float{padding:8px 12px;border-radius:18px;gap:8px}
+.hero.mini .float.f1{left:20px;top:64px;width:196px}
+.hero.mini .float.f2{right:14px;top:106px;width:196px}
+.hero.mini .float.f3{left:32px;top:148px;width:172px}
+.hero.mini .fi{width:32px;height:32px;border-radius:12px}
+.hero.mini .fi svg{width:18px;height:18px}
+.hero.mini .ft{font-size:13px;line-height:18px}
+.hero.mini .fs{font-size:11px;line-height:14px}
+.hero.mini .hl{left:20px;right:20px;bottom:20px}
+.hero.mini h1{font-size:30px;line-height:34px}
+.hero.mini p{font-size:14px;line-height:20px;margin-top:6px}
+.login-stage.demo .bd .li{min-height:0}
+.login-stage.demo .bd .li .sq{width:36px;height:36px}
+@media (max-height:700px){.hero.mini{min-height:286px}.hero.mini .brand{top:max(20px,env(safe-area-inset-top))}.hero.mini .float.f1{top:52px}.hero.mini .float.f2{top:90px}.hero.mini .float.f3{top:128px}.hero.mini h1{font-size:26px;line-height:30px}.hero.mini .hl{bottom:16px}.login-stage.demo .bd .li{padding-top:6px!important;padding-bottom:6px!important}}
