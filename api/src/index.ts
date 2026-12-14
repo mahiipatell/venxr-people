@@ -54,6 +54,24 @@ const timer = setInterval(() => {
   autoCheckOut().catch((err) => console.error("autoCheckOut failed:", err.message));
 }, 10 * 60 * 1000);
 
+// The public demo (fictional "Lumora Labs", its own schema): build it if it isn't there,
+// and wipe and rebuild it every night at 3 AM IST so visitors' changes disappear.
+const { demoReady, resetDemo } = await import("./seed/publicDemo");
+if (!config.isTest && process.env.PUBLIC_DEMO !== "off") {
+  demoReady()
+    .then((ok) => (ok ? undefined : resetDemo()))
+    .catch((err) => console.error("Demo build failed:", err.message));
+  let lastReset = "";
+  setInterval(() => {
+    const ist = new Date(Date.now() + 330 * 60_000).toISOString();
+    const day = ist.slice(0, 10), hour = Number(ist.slice(11, 13));
+    if (hour === 3 && lastReset !== day) {
+      lastReset = day;
+      resetDemo().catch((err) => console.error("Demo reset failed:", err.message));
+    }
+  }, 5 * 60 * 1000);
+}
+
 // Shut down cleanly when Render restarts the service.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.on(signal, () => {

@@ -4,7 +4,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { pool } from "./pool";
+import { DEMO_SCHEMA, isDemo, pool } from "./pool";
 import { config } from "../config";
 
 const MIGRATIONS_DIR = path.resolve(process.cwd(), "src/db/migrations");
@@ -12,9 +12,10 @@ const MIGRATIONS_DIR = path.resolve(process.cwd(), "src/db/migrations");
 export async function migrate(log = console.log): Promise<void> {
   const client = await pool.connect();
   try {
-    await client.query("SELECT pg_advisory_lock(727274)");
-    await client.query(`CREATE SCHEMA IF NOT EXISTS ${config.DB_SCHEMA}`);
-    await client.query(`SET search_path TO ${config.DB_SCHEMA}`);
+    const schema = isDemo() ? DEMO_SCHEMA : config.DB_SCHEMA;
+    await client.query(`SELECT pg_advisory_lock(${isDemo() ? 727275 : 727274})`);
+    await client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
+    await client.query(`SET search_path TO ${schema}`);
     await client.query(
       "CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())",
     );
@@ -36,7 +37,7 @@ export async function migrate(log = console.log): Promise<void> {
       }
     }
   } finally {
-    await client.query("SELECT pg_advisory_unlock(727274)").catch(() => {});
+    await client.query(`SELECT pg_advisory_unlock(${isDemo() ? 727275 : 727274})`).catch(() => {});
     client.release();
   }
 }

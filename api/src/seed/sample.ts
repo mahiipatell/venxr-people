@@ -45,8 +45,14 @@ function rng(seed: number) {
   };
 }
 
+/** The CSV to load: the sample file, or (for the public demo) a fictional company's version of it. */
+let csvOverride: string | null = null;
+async function sampleCsv(): Promise<string> {
+  return csvOverride ?? (await readFile(path.join(SAMPLE_DIR, "employees.csv"), "utf8"));
+}
+
 async function sampleEmails(): Promise<string[]> {
-  const csv = await readFile(path.join(SAMPLE_DIR, "employees.csv"), "utf8");
+  const csv = await sampleCsv();
   return csv
     .trim()
     .split("\n")
@@ -72,9 +78,10 @@ export async function clearSample(log = console.log): Promise<void> {
   });
 }
 
-export async function seedSample(log = console.log): Promise<void> {
+export async function seedSample(log = console.log, csvText?: string): Promise<void> {
+  csvOverride = csvText ?? null;
   await clearSample(() => {});
-  const csv = await readFile(path.join(SAMPLE_DIR, "employees.csv"));
+  const csv = Buffer.from(await sampleCsv());
   const result = await importEmployees(csv, { id: null, role: "superadmin" }, { anyDomain: true });
   if (result.failed > 0) throw new Error(`Sample CSV has bad rows: ${JSON.stringify(result.errors)}`);
   log(`Imported ${result.created + result.updated} sample people.`);
@@ -107,7 +114,9 @@ export async function seedSample(log = console.log): Promise<void> {
       )
     ).rows as { id: string; email: string; name: string; gender: string | null; managerId: string | null; joiningDate: string; department: string }[];
     const by = (first: string) => {
-      const u = users.find((x) => x.email.startsWith(`${first}.`));
+      // In the public demo the developer's own row is a fictional person.
+      const key = csvOverride && first === "mahi" ? "tara" : first;
+      const u = users.find((x) => x.email.startsWith(`${key}.`));
       if (!u) throw new Error(`No sample person ${first}`);
       return u;
     };

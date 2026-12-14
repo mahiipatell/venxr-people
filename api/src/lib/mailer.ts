@@ -1,3 +1,4 @@
+import { isDemo } from "../db/pool";
 // Sends login codes. Picked by configuration, first match wins:
 //  - Gmail API over HTTPS (GMAIL_CLIENT_ID + GMAIL_CLIENT_SECRET + GMAIL_REFRESH_TOKEN): sends as a
 //    real Gmail message, signed by Google, so Microsoft 365 inboxes accept it without any DNS change.
@@ -111,6 +112,8 @@ async function sendWithGmail(to: string, name: string, subject: string, text: st
 }
 
 async function send(to: string, name: string, subject: string, text: string, html: string): Promise<void> {
+  // The public demo never emails anyone (its people are fictional).
+  if (isDemo()) return;
   if (mailerMode === "gmail-api") {
     await sendWithGmail(to, name, subject, text, html);
     return;

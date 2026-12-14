@@ -530,3 +530,20 @@ button.card.goal:hover{box-shadow:var(--shadow-h)}
 .li.note.read .p{color:var(--ink)}
 :root[data-theme=dark] .li.note.read{background:rgba(255,255,255,.04)}
 :root[data-theme=dark] .li.note .udot[style*="navy"]{background:#83c2f8 !important}
+
+/* Public demo guide */
+.demo-fab{position:fixed;right:16px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:55;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;border:0;background:#FFD84D;color:#050545;font:700 14px/24px var(--poppins);box-shadow:0 8px 24px rgba(5,5,69,.24);cursor:pointer}
+.demo-fab .n{background:rgba(5,5,69,.12);border-radius:999px;padding:0 8px;font-size:12px}
+@media (min-width:900px){.demo-fab{bottom:24px;right:24px}}
+.tour{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,calc(100vw - 32px));z-index:71;background:#fff;border-radius:32px;padding:24px;display:flex;flex-direction:column;gap:16px;box-shadow:0 24px 64px rgba(5,5,69,.32);animation:tourIn .2s ease}
+@keyframes tourIn{from{opacity:0;transform:translate(-50%,-46%)}to{opacity:1;transform:translate(-50%,-50%)}}
+.dotstep{width:8px;height:8px;border-radius:999px;background:#DFE6FF}
+.dotstep.on{width:24px;background:#050545}
+:root[data-theme=dark] .tour{background:#0c0c55}
+:root[data-theme=dark] .tour .t2{color:#fff}
+.ov-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ov-tile{gap:8px;text-decoration:none;color:inherit}
+.ov-tile:hover{box-shadow:var(--shadow-h)}
+.ov-links{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+@media (max-width:700px){.ov-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.side .grp{margin:16px 12px 4px;font:600 11px/16px var(--poppins);letter-spacing:.06em;text-transform:uppercase;color:rgba(183,210,255,.7)}

@@ -22,6 +22,7 @@ import { now, todayIST } from "../lib/clock";
 import { parse } from "../lib/validate";
 import { notifyHR } from "../lib/notify";
 import { isHR, me } from "../middleware/auth";
+import { isDemo } from "../db/pool";
 import { weekOf } from "../lib/wfhPolicy";
 
 export const attendanceRouter = Router();
@@ -192,7 +193,8 @@ attendanceRouter.post("/check-in", async (req, res) => {
       .sort((a, b) => a.distance - b.distance);
     const chosen = input.locationId ? withDistance.find((l) => l.id === input.locationId) : withDistance[0];
     if (!chosen) throw badRequest("BAD_LOCATION", "That location isn't available. Pick another one.");
-    if (chosen.distance > 0) {
+    // The public demo: visitors aren't at the fictional office, so treat them as inside it.
+    if (chosen.distance > 0 && !isDemo()) {
       const approved = await remoteReason(user.id, today);
       throw new AppError(
         400,
@@ -254,6 +256,7 @@ attendanceRouter.post("/ping", async (req, res) => {
   const user = me(req);
   const lat = Number(req.body?.lat), lng = Number(req.body?.lng), accuracy = Number(req.body?.accuracy ?? 9999);
   let info: Record<string, unknown> = {};
+  if (isDemo()) return res.json({ action: "none", why: "demo" });
   const none = (why: string) => {
     console.log(`ping ${user.id.slice(0, 8)} none:${why}`, JSON.stringify(info));
     return res.json({ action: "none", why, ...info });

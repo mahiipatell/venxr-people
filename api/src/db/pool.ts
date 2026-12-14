@@ -1,5 +1,6 @@
 // One shared connection pool. `query` for single statements, `tx` for anything
 // that must succeed or fail as a whole.
+import { AsyncLocalStorage } from "node:async_hooks";
 import pg from "pg";
 import { config } from "../config";
 
@@ -13,22 +14,45 @@ pg.types.setTypeParser(1700, (v) => Number(v));
 // BIGINT counts as numbers (they stay far below 2^53 here).
 pg.types.setTypeParser(20, (v) => Number(v));
 
-export const pool = new pg.Pool({
-  connectionString: config.DATABASE_URL,
-  ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
-  max: 10,
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
-});
+function makePool(schema: string, max: number): pg.Pool {
+  const p = new pg.Pool({
+    connectionString: config.DATABASE_URL,
+    ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
+    max,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+    // Keep every query inside the schema (set at connect time, before the first query runs).
+    options: `-c search_path=${schema}`,
+  });
+  p.on("error", (err) => {
+    // An idle client lost its connection. The pool replaces it; log and carry on.
+    console.error("Postgres pool error:", err.message);
+  });
+  return p;
+}
 
-// Keep every query inside the app's own schema.
-pool.on("connect", (client) => {
-  client.query(`SET search_path TO ${config.DB_SCHEMA}`).catch((err) => console.error("search_path failed:", err.message));
-});
+/** The public demo (a fictional company) lives in its own schema, never in the real one. */
+export const DEMO_SCHEMA = `${config.DB_SCHEMA}_demo`;
+const mainPool = makePool(config.DB_SCHEMA, 10);
+let demoPool: pg.Pool | null = null;
 
-pool.on("error", (err) => {
-  // An idle client lost its connection. The pool replaces it; log and carry on.
-  console.error("Postgres pool error:", err.message);
+/** Requests under /demo run in this context, so every query goes to the demo schema. */
+export const demoContext = new AsyncLocalStorage<{ demo: true }>();
+export const isDemo = () => demoContext.getStore()?.demo === true;
+export const inDemo = <T>(fn: () => T): T => demoContext.run({ demo: true }, fn);
+
+function activePool(): pg.Pool {
+  if (!isDemo()) return mainPool;
+  return (demoPool ??= makePool(DEMO_SCHEMA, 4));
+}
+
+/** The pool for the current request: the real schema, or the demo schema under /demo. */
+export const pool: pg.Pool = new Proxy({} as pg.Pool, {
+  get(_t, key) {
+    const p = activePool() as any;
+    const v = p[key];
+    return typeof v === "function" ? v.bind(p) : v;
+  },
 });
 
 export type Db = pg.Pool | pg.PoolClient;

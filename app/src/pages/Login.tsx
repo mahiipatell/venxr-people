@@ -3,7 +3,8 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { Banner, ErrorText, Field, Icon, Spinner, cx } from "../components/kit";
+import { Banner, ErrorText, Field, Icon, Spinner, cx, type IconName } from "../components/kit";
+import { DEMO, DEMO_COMPANY } from "../lib/demo";
 import { LogoMark } from "../components/Logo";
 import { useNavyHeader } from "../lib/theme";
 
@@ -70,7 +71,9 @@ export default function Login() {
       <LoginHero compact={step === "code" || Boolean(notSetUp)} short={lift.short} />
       <main className="bd" style={{ justifyContent: "flex-end", padding: "24px 24px 40px", flex: "none" }}>
 
-        {step === "email" ? (
+        {DEMO ? (
+          <DemoChooser onSession={signIn} />
+        ) : step === "email" ? (
           <form className="col" onSubmit={requestCode} noValidate>
             {notSetUp && (
               <Banner tone="bad" role="alert">
@@ -250,6 +253,49 @@ export function LocationConsent({ onAllow, onNotNow, busy }: { onAllow: () => vo
           <p className="s" style={{ textAlign: "center" }}>Shown before your first check-in. Without location you can't check in at the office.</p>
         </div>
       </main>
+    </div>
+  );
+}
+
+/** The public demo: pick who to be. No email, no code. */
+function DemoChooser({ onSession }: { onSession: (s: { accessToken: string; refreshToken: string }) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const go = async (as: string) => {
+    setBusy(as);
+    setError(null);
+    try {
+      const s = await api<{ accessToken: string; refreshToken: string }>("/auth/demo", { body: { as } });
+      try { localStorage.removeItem("vp_tour_done"); } catch { /* storage off: the tour still shows once */ }
+      onSession(s);
+    } catch (e) {
+      setError(e);
+      setBusy(null);
+    }
+  };
+  const roles: { as: string; icon: IconName; title: string; who: string }[] = [
+    { as: "employee", icon: "user", title: "Try as Employee", who: "Tanvi · Product Designer: check in, apply leave, goals" },
+    { as: "manager", icon: "users", title: "Try as Manager", who: "Aditi · Engineering Manager: approve requests, see the team" },
+    { as: "hr", icon: "shield", title: "Try as HR", who: "Sneha · HR: people, attendance logs, policies, settings" },
+  ];
+  return (
+    <div className="col" style={{ gap: 12 }}>
+      <div className="col" style={{ gap: 4 }}>
+        <p className="t2">Explore the live demo</p>
+        <p className="s">A fictional company, {DEMO_COMPANY}, with 30 people and a month of real-looking activity. Nothing you do here is real, and it all resets every night.</p>
+      </div>
+      {roles.map((r) => (
+        <button key={r.as} className="li" style={{ border: 0, width: "100%", textAlign: "left", cursor: "pointer", padding: 16 }} disabled={busy !== null} onClick={() => go(r.as)}>
+          <span className="sq"><Icon name={r.icon} /></span>
+          <span className="col" style={{ gap: 0, flex: 1, minWidth: 0 }}>
+            <span className="p b" style={{ color: "var(--navy)" }}>{r.title}</span>
+            <span className="s">{r.who}</span>
+          </span>
+          {busy === r.as ? <Spinner /> : <Icon name="next" />}
+        </button>
+      ))}
+      <ErrorText error={error} />
+      <p className="hint" style={{ justifyContent: "center", textAlign: "center" }}>No sign-up needed. Location is simulated, so check-in works from anywhere.</p>
     </div>
   );
 }

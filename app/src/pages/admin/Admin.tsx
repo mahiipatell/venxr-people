@@ -1,6 +1,8 @@
 // HR admin (design: H01–H08): a desktop layout with a navy sidebar. On phones the sidebar
 // becomes a top bar with scrolling links, so HR can still act from anywhere.
 import type { ReactNode } from "react";
+import Overview from "./Overview";
+import { Fragment } from "react";
 import { Link, NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../../lib/api";
@@ -31,29 +33,34 @@ export default function Admin() {
   useForceLight();
   const me = useMe();
   const summary = useHrSummary().data;
-  const links: { to: string; label: string; icon: IconName; n?: number }[] = [
-    { to: "/admin/employees", label: "Employees", icon: "users" },
-    { to: "/admin/attendance", label: "Attendance", icon: "pin" },
-    { to: "/admin/approvals", label: "Approvals", icon: "inbox" },
+  // Grouped by job, so things are easy to find (group starts a new heading in the sidebar).
+  const links: { to: string; label: string; icon: IconName; n?: number; group?: string }[] = [
+    { to: "/admin/overview", label: "Overview", icon: "grid" },
+    { to: "/admin/employees", label: "Employees", icon: "users", group: "People" },
     { to: "/admin/onboarding", label: "Onboarding", icon: "user", n: summary?.onboardingOpen },
-    { to: "/admin/corrections", label: "Missed check-outs", icon: "clock", n: summary?.pendingCorrections },
     { to: "/admin/offboarding", label: "Offboarding", icon: "flag", n: summary?.offboarding },
-    { to: "/admin/leave", label: "Leave policy", icon: "cal" },
-    { to: "/admin/policies", label: "Policies", icon: "book" },
-    { to: "/admin/expenses", label: "Expenses", icon: "wallet" },
-    { to: "/admin/badges", label: "Badges", icon: "star" },
-    { to: "/admin/appraisals", label: "Appraisals", icon: "target" },
+    { to: "/admin/attendance", label: "Attendance", icon: "pin", group: "Time" },
+    { to: "/admin/corrections", label: "Missed check-outs", icon: "clock", n: summary?.pendingCorrections },
     { to: "/admin/locations", label: "Locations", icon: "map" },
+    { to: "/admin/approvals", label: "Approvals", icon: "inbox", group: "Requests" },
+    { to: "/admin/expenses", label: "Expenses", icon: "wallet" },
+    { to: "/admin/leave", label: "Leave policy", icon: "cal", group: "Rules and growth" },
+    { to: "/admin/policies", label: "Policies", icon: "book" },
+    { to: "/admin/appraisals", label: "Appraisals", icon: "target" },
+    { to: "/admin/badges", label: "Badges", icon: "star" },
   ];
   const badge = (n?: number) => (n ? <span className="st lil" style={{ marginLeft: "auto" }}>{n}</span> : null);
   return (
     <div className="app">
       <aside className="side" aria-label="HR admin">
-        <Link to="/admin/employees" className="brand"><LogoMark size={32} light />Venxr <span>People</span></Link>
+        <Link to="/admin/overview" className="brand"><LogoMark size={32} light />Venxr <span>People</span></Link>
         {links.map((l) => (
-          <NavLink key={l.to} to={l.to} className={({ isActive }) => (isActive ? "on" : "")}>
-            <Icon name={l.icon} />{l.label}{badge(l.n)}
-          </NavLink>
+          <Fragment key={l.to}>
+            {l.group && <p className="grp">{l.group}</p>}
+            <NavLink to={l.to} className={({ isActive }) => (isActive ? "on" : "")}>
+              <Icon name={l.icon} />{l.label}{badge(l.n)}
+            </NavLink>
+          </Fragment>
         ))}
         <Link to="/" style={{ marginTop: 16 }}><Icon name="back" />Back to app</Link>
         <div className="who">
@@ -80,7 +87,8 @@ export default function Admin() {
       </header>
       <main className="main">
         <Routes>
-          <Route index element={<Navigate to="/admin/employees" replace />} />
+          <Route index element={<Navigate to="/admin/overview" replace />} />
+          <Route path="overview" element={<Overview />} />
           <Route path="employees" element={<Employees />} />
           <Route path="employees/new" element={<AddEmployee />} />
           <Route path="employees/import" element={<ImportCsv />} />
@@ -98,7 +106,7 @@ export default function Admin() {
           <Route path="approvals" element={<AdminApprovals />} />
           <Route path="appraisals" element={<AdminAppraisals />} />
           <Route path="locations" element={<Locations />} />
-          <Route path="*" element={<Navigate to="/admin/employees" replace />} />
+          <Route path="*" element={<Navigate to="/admin/overview" replace />} />
         </Routes>
       </main>
     </div>

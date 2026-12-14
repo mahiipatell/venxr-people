@@ -1,5 +1,6 @@
 // The Express app: security headers, CORS, body limits, then the routes.
 // Every protected route passes authenticate → role check → input validation → service.
+import { inDemo } from "./db/pool";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -26,8 +27,20 @@ import { adminRouter } from "./modules/admin";
 import { hrExtraRouter, offboardingRouter } from "./modules/hrExtra";
 import { filesRouter } from "./modules/files";
 
+/** The public demo site. */
+export const DEMO_ORIGIN = "https://venxr-people-demo.vercel.app";
+
 export function createApp() {
   const app = express();
+  // The public demo: /demo/... runs the same API against the demo schema (a fictional
+  // company), so the real data is never reachable from it.
+  app.use((req, _res, next) => {
+    if (req.url === "/demo" || req.url.startsWith("/demo/")) {
+      req.url = req.url.slice(5) || "/";
+      return inDemo(() => next());
+    }
+    next();
+  });
   app.set("trust proxy", 1); // Render sits behind a proxy; needed for correct client IPs in rate limits.
   app.disable("x-powered-by");
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
@@ -35,7 +48,7 @@ export function createApp() {
     cors({
       origin: (origin, cb) => {
         // No origin = same-origin, curl, or the Capacitor Android app (https://localhost).
-        if (!origin || config.allowedOrigins.includes(origin) || origin === "https://localhost" || origin === "capacitor://localhost") {
+        if (!origin || config.allowedOrigins.includes(origin) || origin === DEMO_ORIGIN || origin === "https://localhost" || origin === "capacitor://localhost") {
           cb(null, true);
         } else {
           cb(null, false);

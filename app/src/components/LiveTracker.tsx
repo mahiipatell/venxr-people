@@ -7,6 +7,7 @@ import type { BackgroundGeolocationPlugin } from "@capacitor-community/backgroun
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { useToast } from "./kit";
+import { DEMO } from "../lib/demo";
 
 const EVERY_MS = 30_000;
 /** The last result, for the "Live location" line on Home. */
@@ -17,6 +18,10 @@ const BackgroundGeolocation = registerPlugin<BackgroundGeolocationPlugin>("Backg
 const istHour = () => Number(new Date(Date.now() + 330 * 60_000).toISOString().slice(11, 13));
 
 export default function LiveTracker() {
+  return DEMO ? null : <Tracker />;
+}
+
+function Tracker() {
   const qc = useQueryClient();
   const toast = useToast();
   useEffect(() => {

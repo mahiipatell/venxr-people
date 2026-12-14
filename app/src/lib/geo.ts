@@ -1,3 +1,4 @@
+import { DEMO, DEMO_SPOT } from "./demo";
 // Reads the phone's position once, only when someone taps Check in or Check out.
 // On the Android app it uses the native GPS plugin; in the browser, the web API.
 import { Capacitor } from "@capacitor/core";
@@ -18,6 +19,8 @@ export class GeoError extends Error {
 }
 
 export async function getPosition(): Promise<Fix> {
+  // The public demo: visitors aren't at the fictional office, so pretend they're inside it.
+  if (DEMO) return { ...DEMO_SPOT } as Fix;
   if (Capacitor.isNativePlatform()) {
     // The native plugin is loaded only inside the Android app, keeping the web app small.
     const { Geolocation } = await import("@capacitor/geolocation");

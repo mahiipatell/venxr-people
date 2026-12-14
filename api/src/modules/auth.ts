@@ -3,7 +3,7 @@ import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { otpRequestSchema, otpVerifySchema, refreshSchema } from "@venxr/shared";
 import type pg from "pg";
-import { one, pool, tx } from "../db/pool";
+import { isDemo, one, pool, tx } from "../db/pool";
 import { config } from "../config";
 import { AppError, badRequest, unauthorized } from "../lib/errors";
 import { now } from "../lib/clock";
@@ -43,6 +43,7 @@ export async function createLoginCode(email: string, db: pg.Pool | pg.PoolClient
 }
 
 authRouter.post("/otp/request", async (req, res) => {
+  if (isDemo()) throw badRequest("DEMO", "This is a demo: use the Try as Employee, Manager or HR buttons.");
   const { email } = parse(otpRequestSchema, req.body);
   const user = await one<{ name: string; status: string; lastWorkingDay: string | null }>(
     `SELECT name, status, last_working_day AS "lastWorkingDay" FROM users WHERE email = $1`,
@@ -114,6 +115,24 @@ authRouter.post("/otp/verify", async (req, res) => {
     );
   }
   res.json(result.session);
+});
+
+/** The three demo people behind "Try as Employee / Manager / HR" (fictional, demo schema only). */
+export const DEMO_PERSONAS = {
+  employee: "tanvi.shah@lumoralabs.demo", // Product Designer
+  manager: "aditi.bhosale@lumoralabs.demo", // Engineering Manager with a team
+  hr: "sneha.kulkarni@lumoralabs.demo", // HR Executive
+} as const;
+
+/** One-click login for the public demo. Only exists under /demo; the real app has no such door. */
+authRouter.post("/demo", async (req, res) => {
+  if (!isDemo()) throw new AppError(404, "NOT_FOUND", "Not found.");
+  const as = String(req.body?.as ?? "") as keyof typeof DEMO_PERSONAS;
+  const email = DEMO_PERSONAS[as];
+  if (!email) throw badRequest("BAD_ROLE", "Pick Employee, Manager or HR.");
+  const user = await one<{ id: string }>("SELECT id FROM users WHERE email = $1", [email]);
+  if (!user) throw new AppError(503, "DEMO_RESETTING", "The demo is being reset. Try again in a minute.");
+  res.json(await tx((client) => issueSession(user.id, client)));
 });
 
 authRouter.post("/refresh", async (req, res) => {

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import LiveTracker from "./components/LiveTracker";
+import DemoGuide from "./components/DemoGuide";
 import { Navigate, Outlet, Route, Routes } from "react-router-dom";
 import { useAuth } from "./lib/auth";
 import { BottomNav } from "./components/kit";
@@ -100,6 +101,7 @@ export default function App() {
   return (
     <>
     <LiveTracker />
+    <DemoGuide />
     <Routes>
       <Route element={<WithNav />}>
         <Route index element={<Home />} />

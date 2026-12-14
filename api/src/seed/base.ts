@@ -1,7 +1,7 @@
 // Base data the app needs to work. Runs on every start-up and only adds what's
 // missing, so it never overwrites changes HR has made.
 import { config } from "../config";
-import { pool } from "../db/pool";
+import { isDemo, pool } from "../db/pool";
 import { todayIST } from "../lib/clock";
 import { POLICIES } from "./policies";
 
@@ -65,7 +65,8 @@ export async function seedBase(log = console.log): Promise<void> {
   }
 
   // The first super-admin, so someone can log in and set everything else up.
-  if (config.SUPERADMIN_EMAIL) {
+  // (Not in the public demo: no real person's account goes there.)
+  if (config.SUPERADMIN_EMAIL && !isDemo()) {
     const res = await pool.query(
       `INSERT INTO users (email, name, designation, department, role, joining_date)
        VALUES ($1, $2, 'Administrator', 'HR', 'superadmin', $3)

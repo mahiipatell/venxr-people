@@ -6,6 +6,7 @@
 // - File links: a JWT that opens one file for 10 minutes.
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
+import { isDemo } from "../db/pool";
 import { config } from "../config";
 
 const ACCESS_TTL = "15m";
@@ -26,13 +27,16 @@ export async function initSecret(): Promise<void> {
 }
 export const REFRESH_TTL_DAYS = 30;
 
+// Demo logins get their own audience, so a demo token never works on the real app and back.
+const aud = () => (isDemo() ? "api-demo" : "api");
+
 export function signAccessToken(userId: string): string {
-  return jwt.sign({}, secret, { subject: userId, expiresIn: ACCESS_TTL, audience: "api" });
+  return jwt.sign({}, secret, { subject: userId, expiresIn: ACCESS_TTL, audience: aud() });
 }
 
 export function verifyAccessToken(token: string): string | null {
   try {
-    const payload = jwt.verify(token, secret, { audience: "api" });
+    const payload = jwt.verify(token, secret, { audience: aud() });
     return typeof payload === "object" && payload.sub ? payload.sub : null;
   } catch {
     return null;
