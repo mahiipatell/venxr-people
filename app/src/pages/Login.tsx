@@ -205,7 +205,7 @@ function LoginHero({ compact, short }: { compact?: boolean; short?: boolean }) {
     { tone: "#83c2f8", icon: "home", title: "WFH approved", sub: "Tue, 22 Dec", cls: "f3" },
   ];
   return (
-    <section className={cx("hero", compact && "compact")}>
+    <section className={cx("hero", compact && "compact", (compact || short) && "two")}>
       <div className="r8 brand">
         <LogoMark size={32} light />
         <span>Venxr <span style={{ color: "var(--sky)", fontWeight: 500 }}>People</span></span>

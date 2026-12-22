@@ -551,3 +551,4 @@ button.card.goal:hover{box-shadow:var(--shadow-h)}
 .login-stage.demo .ph.login>*{flex-shrink:0}
 /* Demo login: make the hero tall enough that the floating cards sit above the headline, never on top of it. */
 .login-stage.demo .hero{min-height:620px}
+.login-stage.demo .hero.two{min-height:500px}
