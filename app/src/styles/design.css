@@ -549,3 +549,5 @@ button.card.goal:hover{box-shadow:var(--shadow-h)}
 .side .grp{margin:16px 12px 4px;font:600 11px/16px var(--poppins);letter-spacing:.06em;text-transform:uppercase;color:rgba(183,210,255,.7)}
 .login-stage.demo .ph.login{overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
 .login-stage.demo .ph.login>*{flex-shrink:0}
+/* Demo login: make the hero tall enough that the floating cards sit above the headline, never on top of it. */
+.login-stage.demo .hero{min-height:620px}
