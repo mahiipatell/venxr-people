@@ -66,9 +66,9 @@ function TodayView({ q }: { q: ReturnType<typeof useQuery<{ date: string; people
   const leads = [...new Map(people.map((p) => [p.managerId ?? "none", p.managerName ?? "No manager"])).entries()];
   return (
     <>
-      <div className="row" style={{ gap: 8 }}>
+      <div className="fourup">
         {tiles.map(([l, c, t]) => (
-          <div key={l} className="col" style={{ flex: 1, gap: 4, background: "var(--card)", border: "1px solid var(--lavender)", borderRadius: 16, padding: 8, alignItems: "center" }}>
+          <div key={l}>
             <span className="t2" style={{ fontSize: 20 }}>{c}</span>
             <Status tone={t}>{l}</Status>
           </div>

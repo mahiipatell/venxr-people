@@ -19,6 +19,9 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 initSentry();
 initTheme();
 
+// Shown inside a phone frame on another page (the portfolio): scroll without a scrollbar, as a phone does.
+if (window.self !== window.top) document.documentElement.classList.add("framed");
+
 // Cached data shows instantly; it refreshes in the background when stale.
 const queryClient = new QueryClient({
   defaultOptions: {
